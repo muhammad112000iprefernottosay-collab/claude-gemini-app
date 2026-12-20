@@ -1,0 +1,997 @@
+// Se ejecuta dentro de claude.ai y gemini.google.com (las páginas reales).
+// Añade: barra para cambiar de IA, chats y proyectos compartidos, memoria común,
+// y el paso de una IA a la otra cuando se acaba el uso.
+// En Claude nunca envía mensajes por su cuenta (sus condiciones no lo permiten):
+// lo hablado en Gemini va adjunto al siguiente mensaje que envíes tú.
+(() => {
+  'use strict';
+  if (window.__puenteIA2) return;
+  window.__puenteIA2 = true;
+
+  const SITE = location.hostname.endsWith('gemini.google.com') ? 'gemini' : 'claude';
+  const OTHER = SITE === 'claude' ? 'gemini' : 'claude';
+  const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
+  const COLOR = { claude: '#d9603b', gemini: '#3d7fe0', tu: '#6b6b73' };
+  const ORIGIN = { claude: 'https://claude.ai', gemini: 'https://gemini.google.com' };
+  const HOME = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
+  const VER = chrome.runtime.getManifest().version;
+  const SEL = SITE === 'claude'
+    ? { user: '[data-testid="user-message"]', ai: '.font-claude-response, .font-claude-message',
+        composer: ['div.ProseMirror[contenteditable="true"]', 'fieldset [contenteditable="true"]', '[contenteditable="true"][role="textbox"]', 'textarea'],
+        send: 'button[aria-label*="Send message" i], button[aria-label*="Enviar mensaje" i], button[aria-label="Send" i], button[aria-label="Enviar" i], button[data-testid="send-button"]' }
+    : { user: 'user-query', ai: 'model-response',
+        composer: ['rich-textarea [contenteditable="true"]', '.ql-editor[contenteditable="true"]', '[contenteditable="true"][role="textbox"]', 'textarea'],
+        send: 'button.send-button, button[aria-label*="Send message" i], button[aria-label*="Enviar mensaje" i], button[aria-label="Send" i], button[aria-label="Enviar" i]' };
+  const STOP = 'button[aria-label*="Stop" i], button[aria-label*="Detener" i], button[data-testid="stop-button"]';
+  const MSG_SCOPE = SEL.user + ', ' + SEL.ai + (SITE === 'gemini' ? ', message-content, model-thoughts' : '');
+  const LIMIT_RE = SITE === 'claude'
+    ? /(\d+\s*-?\s*hour limit reached|reached your (weekly |usage |message |session )?limit|usage limit reached|out of (free )?messages|message limit until|límite de \d+\s*horas|límite semanal|límite de (uso|mensajes)|has alcanzado (tu|el) límite|has llegado al límite)/i
+    : /(reached your ([\w.\- ]{0,30})?limit|limit reached|has alcanzado (tu|el) límite|has llegado al (tu |el )?límite|límite de uso|usage limit)/i;
+  const KEY_RE = /limit|límite/i;
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const alive = () => { try { return !!chrome.runtime?.id; } catch (e) { return false; } };
+  const hhmm = t => new Date(t).toLocaleString('es-ES', { weekday: (t - Date.now() > 20 * 3600 * 1000) ? 'long' : undefined, hour: '2-digit', minute: '2-digit' });
+
+  let D = null; // copia de los datos guardados
+  async function refresh() { if (!alive()) return D; try { D = await PUENTE.get(); } catch (e) {} renderBar(); return D; }
+  const available = site => { const l = D && D.limits[site]; return !l || (l.resetAt && l.resetAt <= Date.now()); };
+
+  /* =================== Interfaz propia (en un shadow DOM, aislada de la página) =================== */
+  const host = document.createElement('div');
+  host.id = 'puente-ia';
+  host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;z-index:2147483646;';
+  const root = host.attachShadow({ mode: 'open' });
+  root.innerHTML = `<style>
+    :host{all:initial}
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;letter-spacing:normal}
+    .w{--bg:#fff;--ink:#1c1c1f;--mut:#6b6b73;--line:#e3e1dc;--soft:#f4f3f0;--c:${COLOR.claude};--g:${COLOR.gemini};--me:${COLOR[SITE]};--ot:${COLOR[OTHER]};color:var(--ink);font-size:14px;line-height:1.45}
+    @media (prefers-color-scheme:dark){.w{--bg:#232327;--ink:#ececf0;--mut:#a0a0aa;--line:#3a3a41;--soft:#2c2c31}}
+    button{font:inherit;color:inherit;cursor:pointer}
+    [hidden]{display:none!important}
+    .bar{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 18px #00000024;padding:3px 4px;user-select:none}
+    .bar.moved{transform:none}
+    .grip{cursor:grab;color:var(--mut);padding:0 3px 0 6px;font-size:12px;letter-spacing:-2px}
+    .seg{display:flex;background:var(--soft);border-radius:999px;padding:2px}
+    .s{border:0;background:none;border-radius:999px;padding:4px 11px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--mut)}
+    .s i{width:8px;height:8px;border-radius:50%;display:block}
+    .s small{font-weight:500;font-size:11px;opacity:.85}
+    .s.on{background:var(--bg);color:var(--ink);box-shadow:0 1px 4px #0000001f}
+    .s.off i{opacity:.35}
+    .ib{border:0;background:none;width:28px;height:28px;border-radius:50%;font-size:14px;color:var(--mut);position:relative;display:grid;place-items:center;padding:0}
+    .ib:hover{background:var(--soft);color:var(--ink)}
+    .ib .dot{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#e0453b}
+    .mode{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--mut)}
+    .mode.auto{color:#1f8a4c;border-color:#1f8a4c55}
+    .mini{position:fixed;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--bg);box-shadow:0 4px 14px #0003;display:flex;align-items:center;justify-content:center;gap:3px;padding:0}
+    .mini i{width:7px;height:7px;border-radius:50%;display:block}
+    .chip{position:fixed;top:48px;left:50%;transform:translateX(-50%);background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--ot);border-radius:12px;box-shadow:0 6px 20px #0000002a;padding:7px 8px 7px 12px;font-size:13px;display:flex;align-items:center;gap:8px;max-width:min(560px,94vw)}
+    .chip button{border:0;background:none;color:var(--mut);font-size:15px;padding:0 4px}
+    .panel{position:fixed;top:0;right:0;width:min(390px,100vw);height:100vh;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 40px #00000030;display:flex;flex-direction:column}
+    .ph{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 8px}
+    .ph b{font-size:16px}.ph small{color:var(--mut);font-weight:400;margin-left:6px;font-size:12px}
+    .x{border:0;background:none;font-size:22px;line-height:1;color:var(--mut);width:32px;height:32px;border-radius:8px}
+    .x:hover{background:var(--soft)}
+    .tabs{display:flex;gap:2px;padding:0 10px;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+    .tb{border:0;background:none;padding:8px 9px;font-size:13px;color:var(--mut);border-bottom:2px solid transparent;white-space:nowrap}
+    .tb.on{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
+    .body{flex:1;overflow:auto;padding:12px 14px 20px}
+    .sh{font-size:12px;font-weight:600;color:var(--mut);margin:14px 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+    .sh:first-child{margin-top:0}
+    .filters{display:flex;gap:5px;flex-wrap:wrap;margin-bottom:8px}
+    .f{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 10px;font-size:12px}
+    .f.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+    .list{display:flex;flex-direction:column;gap:5px}
+    .mi{display:flex;gap:6px;align-items:flex-start;background:var(--soft);border-radius:10px;padding:7px 6px 7px 9px;font-size:13px}
+    .mi .txt{flex:1;overflow-wrap:anywhere}
+    .mi input{flex:1;min-width:0;border:1px solid var(--line);border-radius:7px;padding:4px 6px;font:inherit;font-size:13px;background:var(--bg);color:var(--ink)}
+    .who{font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;color:#fff;flex:none;margin-top:1px}
+    .ic{border:0;background:none;color:var(--mut);font-size:14px;line-height:1;padding:2px 4px;flex:none}
+    .ic:hover{color:var(--ink)}
+    .empty{color:var(--mut);font-size:13px}
+    .row{display:flex;gap:6px;margin-top:8px}
+    .row input,.ta,select{flex:1;min-width:0;border:1px solid var(--line);border-radius:9px;padding:7px 9px;background:var(--bg);color:var(--ink);font:inherit;font-size:13px}
+    .ta{width:100%;min-height:120px;resize:vertical;display:block}
+    .sec{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:7px 10px;font-size:13px}
+    .sec:hover{border-color:var(--mut)}
+    .pri{border:0;border-radius:10px;background:var(--ot);color:#fff;font-weight:600;padding:9px 13px}
+    .full{width:100%;margin-top:6px}
+    .card{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:6px}
+    .card b{font-size:13.5px;overflow-wrap:anywhere}
+    .tags{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+    .tag{font-size:11px;border-radius:6px;padding:1px 6px;border:1px solid var(--line);color:var(--mut)}
+    .btns{display:flex;gap:6px;flex-wrap:wrap}
+    .btns .sec{padding:5px 9px;font-size:12.5px}
+    .tg{display:flex;gap:9px;align-items:flex-start;font-size:13px;margin-top:10px;cursor:pointer}
+    .tg input{accent-color:var(--me);width:16px;height:16px;margin:1px 0 0;flex:none}
+    .note{font-size:12px;color:var(--mut);margin-top:8px}
+    .upd{background:#fff4d6;color:#5b4300;border-radius:10px;padding:9px 11px;font-size:13px;margin-bottom:10px}
+    .banner{position:fixed;top:52px;left:50%;transform:translateX(-50%);width:min(560px,94vw);background:var(--bg);border:1px solid var(--line);border-left:5px solid var(--ot);border-radius:14px;box-shadow:0 14px 44px #00000040;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+    .banner b{font-size:15px}
+    .banner .bb{display:flex;gap:8px;flex-wrap:wrap}
+    .toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,8px);background:#1c1c1f;color:#fff;border-radius:12px;padding:9px 16px;font-size:13.5px;opacity:0;pointer-events:none;transition:.2s;max-width:min(560px,92vw);text-align:center}
+    .toast.on{opacity:1;transform:translate(-50%,0)}
+    .pill{position:fixed;border:0;background:#1c1c1f;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px #0004}
+  </style>
+  <div class="w">
+    <div class="bar" id="bar" hidden>
+      <span class="grip" id="grip" title="Arrastra para mover">⋮⋮</span>
+      <div class="seg">
+        <button class="s" data-site="claude" title="Ir a Claude"><i style="background:var(--c)"></i>Claude<small id="lclaude"></small></button>
+        <button class="s" data-site="gemini" title="Ir a Gemini"><i style="background:var(--g)"></i>Gemini<small id="lgemini"></small></button>
+      </div>
+      <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
+      <button class="mode" id="mode" title="Cambiar entre automático y manual"></button>
+      <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span></button>
+      <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
+    </div>
+    <button class="mini" id="mini" hidden title="Mostrar la barra" aria-label="Mostrar la barra"><i style="background:var(--c)"></i><i style="background:var(--g)"></i></button>
+    <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
+    <div class="panel" id="panel" hidden role="dialog" aria-label="Claude + Gemini">
+      <div class="ph"><b>Claude + Gemini<small>v${VER}</small></b><button class="x" id="close" aria-label="Cerrar">×</button></div>
+      <div class="tabs" id="tabs">
+        <button class="tb on" data-tab="mem">Memoria</button>
+        <button class="tb" data-tab="chats">Chats</button>
+        <button class="tb" data-tab="proj">Proyectos</button>
+        <button class="tb" data-tab="instr">Instrucciones</button>
+        <button class="tb" data-tab="cfg">Ajustes</button>
+      </div>
+      <div class="body" id="pbody"></div>
+    </div>
+    <div class="banner" id="banner" hidden role="alert"></div>
+    <button class="pill" id="pill" hidden>Guardar en la memoria</button>
+    <div class="toast" id="toast" role="status"></div>
+    <input type="file" id="impfile" accept=".json,application/json" hidden>
+  </div>`;
+  document.documentElement.appendChild(host);
+  const $ = id => root.getElementById(id);
+
+  // Estilos para lo que se añade dentro de la propia página (marcas en la lista de chats)
+  const pageCss = document.createElement('style');
+  pageCss.textContent = `.puente-badge{display:inline-flex!important;align-items:center;margin-left:6px;padding:0 5px;border-radius:999px;font:700 9.5px/16px system-ui,sans-serif!important;color:#fff!important;background:linear-gradient(90deg,${COLOR.claude},${COLOR.gemini});vertical-align:middle;flex:none;letter-spacing:.2px}
+  .puente-hide{display:none!important}
+  .puente-ctx{border:1px solid #8884;border-left:4px solid ${COLOR[OTHER]};border-radius:10px;padding:7px 10px;margin:4px 0;font:13px/1.4 system-ui,sans-serif;color:inherit;background:#8881}
+  .puente-ctx button{border:0;background:none;color:${COLOR[OTHER]};font:600 13px system-ui,sans-serif;cursor:pointer;padding:0;margin-left:6px}
+  .puente-ctx .q{margin-top:6px;white-space:pre-wrap}`;
+  (document.head || document.documentElement).appendChild(pageCss);
+
+  let toastT = 0;
+  function toast(t, ms = 4500) {
+    const el = $('toast'); el.textContent = t; el.classList.add('on');
+    clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
+  }
+  function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
+  stopKeys($('panel')); stopKeys($('banner'));
+
+  /* =================== Caja de escribir de la página =================== */
+  const visible = el => !!(el && el.isConnected && el.getClientRects().length);
+  function findComposer() {
+    for (const s of SEL.composer) for (const el of document.querySelectorAll(s)) if (visible(el) && !host.contains(el)) return el;
+    return null;
+  }
+  async function waitComposer(ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) { const el = findComposer(); if (el) return el; await sleep(300); }
+    return null;
+  }
+  const composerText = el => (el ? (el.tagName === 'TEXTAREA' ? el.value : el.innerText) : '').replace(/\u200b/g, '').trim();
+  function caretEnd(el) {
+    el.focus();
+    if (el.tagName === 'TEXTAREA') { el.selectionStart = el.selectionEnd = el.value.length; return; }
+    const r = document.createRange(); r.selectNodeContents(el); r.collapse(false);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  function selectAll(el) {
+    el.focus();
+    if (el.tagName === 'TEXTAREA') { el.select(); return; }
+    const r = document.createRange(); r.selectNodeContents(el);
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  }
+  async function insertText(el, text, replace) {
+    const sq = x => String(x || '').replace(/\s+/g, ' ').trim();
+    const before = replace ? '' : sq(composerText(el));
+    const tail = sq(text).slice(-24);
+    const ok = () => { const now = sq(composerText(el)); return now.length >= before.length + Math.min(10, sq(text).length) && now.includes(tail); };
+    replace ? selectAll(el) : caretEnd(el);
+    try {
+      const dt = new DataTransfer(); dt.setData('text/plain', text);
+      el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    } catch (e) {}
+    await sleep(300);
+    if (ok()) return true;
+    replace ? selectAll(el) : caretEnd(el);
+    try { document.execCommand('insertText', false, text); } catch (e) {}
+    await sleep(250);
+    if (ok()) return true;
+    if (el.tagName === 'TEXTAREA') {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(el, (replace ? '' : el.value) + text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    return false;
+  }
+  const generating = () => [...document.querySelectorAll(STOP)].some(b => visible(b) && !host.contains(b));
+  function sendButton() {
+    const ed = findComposer();
+    const scope = ed ? (ed.closest('form, fieldset, .input-area-container, input-area-v2, .text-input-field') || document) : document;
+    return [...scope.querySelectorAll(SEL.send)].find(visible) || [...document.querySelectorAll(SEL.send)].find(visible) || null;
+  }
+  let sending = false;
+  // Solo se usa en Gemini (sus condiciones no lo prohíben); en Claude envías tú.
+  async function sendGemini() {
+    if (SITE !== 'gemini') return false;
+    sending = true;
+    try {
+      for (let i = 0; i < 12; i++) {
+        const b = sendButton();
+        if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') { b.click(); return true; }
+        await sleep(250);
+      }
+      const ed = findComposer(); if (!ed) return false;
+      ed.focus();
+      const ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+      ev.__puente = true;
+      ed.dispatchEvent(ev);
+      return true;
+    } finally { setTimeout(() => { sending = false; }, 400); }
+  }
+  // Adjunta un texto como archivo en Claude (como si lo arrastraras). No envía nada.
+  async function attachFile(text, name) {
+    const file = new File([text], name, { type: 'text/plain' });
+    const stem = name.replace(/\.txt$/, '');
+    const count = () => (document.body.innerText || '').split(stem).length - 1;
+    const base = count();
+    const seen = () => count() > base;
+    const ed = findComposer();
+    const inputs = [...document.querySelectorAll('input[type="file"]')].filter(i => !host.contains(i));
+    let inp = null;
+    if (ed) { let p = ed.parentElement; for (let k = 0; k < 8 && p && !inp; k++, p = p.parentElement) inp = p.querySelector('input[type="file"]'); }
+    inp = inp || inputs[0];
+    if (inp) {
+      try {
+        const dt = new DataTransfer(); dt.items.add(file);
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        inp.dispatchEvent(new Event('change', { bubbles: true }));
+      } catch (e) {}
+      for (let i = 0; i < 16; i++) { if (seen()) return true; await sleep(250); }
+    }
+    if (ed) {
+      try {
+        const dt = new DataTransfer(); dt.items.add(file);
+        caretEnd(ed);
+        ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      } catch (e) {}
+      for (let i = 0; i < 12; i++) { if (seen()) return true; await sleep(250); }
+    }
+    return false;
+  }
+
+  /* =================== Leer la página =================== */
+  const path = () => location.pathname.replace(/\/+$/, '') || '/';
+  function convPath() {
+    const p = path();
+    const m = SITE === 'claude' ? p.match(/^\/chat\/[\w-]+/) : p.match(/^\/(?:app|gem\/[^/]+)\/[\w-]{4,}/);
+    return m ? m[0] : null;
+  }
+  const isHome = () => !convPath() && (SITE === 'claude'
+    ? /^\/(new)?$/.test(path()) || /^\/project\/[^/]+$/.test(path())
+    : /^\/(app|gem\/[^/]+|notebooks?\/[^/]+)$/.test(path()));
+  function projectPath() {
+    const p = path();
+    if (SITE === 'claude') {
+      const m = p.match(/^\/project\/[\w-]+/); if (m) return m[0];
+      const a = [...document.querySelectorAll('main a[href^="/project/"], header a[href^="/project/"]')].find(visible);
+      return a ? new URL(a.href).pathname.match(/^\/project\/[\w-]+/)?.[0] || null : null;
+    }
+    const m = p.match(/^\/notebooks?\/[\w-]+/); if (m) return m[0];
+    const a = [...document.querySelectorAll('main a[href*="/notebook"], header a[href*="/notebook"]')].find(visible);
+    return a ? new URL(a.href).pathname.match(/^\/notebooks?\/[\w-]+/)?.[0] || null : null;
+  }
+  function projectName() {
+    const h = [...document.querySelectorAll('main h1, main h2, header h1')].find(visible);
+    return (h && h.innerText.trim().slice(0, 80)) || document.title.replace(/\s*[-–|]\s*(Claude|Gemini|Google Gemini)\s*$/i, '').trim() || 'Proyecto';
+  }
+  function userText(n) {
+    let el = n;
+    if (SITE === 'gemini') el = n.querySelector('.query-text') || n;
+    let t = '';
+    if (el.querySelector('.puente-ctx')) {
+      t = [...el.childNodes].filter(c => !(c.classList && c.classList.contains('puente-ctx'))).map(c => c.textContent || '').join('\n');
+    } else t = el.innerText || el.textContent || '';
+    return t.replace(/\u200b/g, '').replace(/^(You said|Tú dijiste|Has dicho|Dijiste)\s*:?\s*\n+/i, '').trim();
+  }
+  function transcript() {
+    const all = [...document.querySelectorAll(SEL.user + ', ' + SEL.ai)].filter(n => !host.contains(n));
+    const nodes = all.filter(n => !all.some(o => o !== n && o.contains(n)));
+    const turns = [];
+    for (const n of nodes) {
+      const isUser = n.matches(SEL.user);
+      let t;
+      if (isUser) {
+        t = userText(n);
+        const s = PUENTE.stripBlock(t);
+        if (s.had) t = s.rest;
+      } else {
+        const el = SITE === 'gemini' ? (n.querySelector('message-content') || n) : n;
+        t = (el.innerText || '').replace(/\u200b/g, '').replace(/^(Gemini said|Gemini ha dicho|Claude said)\s*:?\s*\n+/i, '').trim();
+        t = t.replace(/^\s*\**\s*Recordar\s*\**\s*:.*$/gim, '').trim();
+      }
+      if (t) turns.push({ role: isUser ? 'user' : 'ai', text: t.slice(0, 20000) });
+    }
+    return turns;
+  }
+  function chatTitle(turns) {
+    const t = document.title.replace(/\s*[-–|]\s*(Claude|Gemini|Google Gemini)\s*$/i, '').trim();
+    if (t && !/^(claude|gemini|google gemini|nuevo chat|new chat)$/i.test(t)) return t.slice(0, 90);
+    const u = (turns || []).find(x => x.role === 'user');
+    return u ? u.text.replace(/\s+/g, ' ').slice(0, 70) : 'Chat compartido';
+  }
+
+  /* =================== Chats compartidos =================== */
+  function mergeLog(chat, turns) {
+    const cur = chat.log[SITE] || [];
+    if (turns.length >= cur.length) {
+      const changed = turns.length !== cur.length || (turns.length && turns[turns.length - 1].text !== cur[cur.length - 1]?.text);
+      chat.log[SITE] = turns;
+      return changed;
+    }
+    return false;
+  }
+  let logT = 0;
+  function scheduleLog() { clearTimeout(logT); logT = setTimeout(recordLog, 2500); }
+  async function recordLog() {
+    if (!alive() || !D) return;
+    const p = convPath(); if (!p) return;
+    const chat = PUENTE.findChat(D.chats, SITE, p); if (!chat) return;
+    const turns = transcript();
+    let changed = mergeLog(chat, turns);
+    const tt = chatTitle(turns);
+    if (tt && tt !== 'Chat compartido' && chat.title !== tt && SITE === 'claude') { chat.title = tt; changed = true; }
+    if (changed) { try { await PUENTE.putChat(chat); } catch (e) {} }
+  }
+  const projectFor = (site, p) => (D.projects || []).find(x => x[site] && x[site] === p) || null;
+
+  // Pasa a la otra IA. reason: 'limit' | 'manual' | 'carry' | 'back'
+  async function switchTo(target, o = {}) {
+    if (!alive()) { toast('La app se ha actualizado: recarga la página.'); return; }
+    await refresh();
+    const p = convPath();
+    let chat = p ? PUENTE.findChat(D.chats, SITE, p) : null;
+    const proj = projectFor(SITE, projectPath());
+    let question = (o.question || '').trim();
+    const wantCarry = o.reason === 'carry' || o.reason === 'limit' || o.reason === 'back' || !!chat;
+    if (!wantCarry || (!p && !question)) {
+      if (o.reason === 'limit' || o.reason === 'back') await saveAway(target, null);
+      location.assign(proj && proj[target] ? ORIGIN[target] + proj[target] : HOME[target]);
+      return;
+    }
+    const turns = p ? transcript() : [];
+    if (!chat) { chat = PUENTE.newChat(chatTitle(turns)); if (p) chat[SITE] = p; }
+    if (proj) chat.project = proj.id;
+    mergeLog(chat, turns);
+    let delta = (chat.log[SITE] || []).slice(chat.seen[SITE] || 0);
+    if (!question && delta.length && delta[delta.length - 1].role === 'user') { question = delta[delta.length - 1].text; delta = delta.slice(0, -1); }
+    else if (question && delta.length && delta[delta.length - 1].role === 'user' && delta[delta.length - 1].text === question) delta = delta.slice(0, -1);
+    chat.seen[SITE] = (chat.log[SITE] || []).length;
+    const first = !chat[target];
+    const tproj = chat.project ? D.projects.find(x => x.id === chat.project) : null;
+    const header = o.reason === 'limit'
+      ? `Vengo de ${NAME[SITE]}: se me ha acabado el uso y seguimos aquí. Continúa con naturalidad, sin repetir lo que ya se ha dicho.`
+      : first
+        ? `Sigo aquí una conversación que tenía con ${NAME[SITE]}. Continúa con naturalidad, sin repetir lo que ya se ha dicho.`
+        : `Mientras tanto he seguido esta conversación con ${NAME[SITE]}; esto es lo que hablamos allí. Continúa con naturalidad.`;
+    const url = chat[target] ? ORIGIN[target] + chat[target] : (tproj && tproj[target] ? ORIGIN[target] + tproj[target] : HOME[target]);
+    await PUENTE.putChat(chat);
+    if (o.reason === 'limit' || o.reason === 'back') await saveAway(target, chat.id);
+    if (!first && !delta.length && !question) { location.assign(url); return; }
+    const text = PUENTE.block({ header, withMem: first, instr: D.instr, mem: D.mem, project: first ? tproj : null, conv: { site: SITE, turns: delta } });
+    const mode = target === 'gemini' ? (question ? 'send' : 'prepend') : 'attach';
+    await chrome.storage.local.set({ pending: { to: target, from: SITE, chatId: chat.id, mode, text, question, t: Date.now() } });
+    location.assign(url);
+  }
+  // Recuerda que estamos en la otra IA porque se acabó el uso, para volver cuando se renueve
+  async function saveAway(target, chatId) {
+    if (target === 'gemini') await chrome.storage.local.set({ away: { from: 'claude', chatId, t: Date.now() } });
+    else await chrome.storage.local.remove('away');
+  }
+
+  /* =================== Recibir lo que viene de la otra IA =================== */
+  let prepend = null; // contexto que irá delante de tu próximo mensaje en Gemini
+  let awaitLink = null; // { chatId, until }: enlazar el chat cuando la página tenga dirección propia
+  function showChip(text) { $('chipt').textContent = text; $('chip').hidden = false; }
+  function hideChip() { $('chip').hidden = true; }
+  $('chipx').onclick = () => { prepend = null; hideChip(); };
+  function copyBanner(text, from) {
+    const b = $('banner');
+    b.innerHTML = `<b>He traído la conversación de ${esc(NAME[from])}, pero no he podido ponerla sola.</b><span>Pulsa «Copiar» y pégala en la caja de escribir con Ctrl+V.</span><div class="bb"><button class="pri" id="bcopy">Copiar</button><button class="sec" id="bclose">Cerrar</button></div>`;
+    b.hidden = false;
+    $('bcopy').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Copiado: pégalo con Ctrl+V'); } catch (e) { toast('No se ha podido copiar'); } };
+    $('bclose').onclick = () => { b.hidden = true; };
+  }
+  async function setAwaitLink(chatId) {
+    if (!chatId) return;
+    const p = convPath();
+    if (p) { await linkHere(chatId, p); return; }
+    awaitLink = { chatId, until: Date.now() + 60 * 60 * 1000 };
+    try { await chrome.storage.local.set({ awaitLink: { ...awaitLink, site: SITE } }); } catch (e) {}
+  }
+  async function linkHere(chatId, p) {
+    await refresh();
+    const chat = D.chats[chatId]; if (!chat) return;
+    if (chat[SITE] !== p) {
+      const other = PUENTE.findChat(D.chats, SITE, p);
+      if (other && other.id !== chatId) return;
+      chat[SITE] = p;
+      await PUENTE.putChat(chat);
+    }
+    awaitLink = null;
+    try { await chrome.storage.local.remove('awaitLink'); } catch (e) {}
+    paintBadges(true);
+  }
+  async function checkAwaitLink() {
+    const p = convPath(); if (!p) return;
+    if (!awaitLink) {
+      try { const { awaitLink: a } = await chrome.storage.local.get('awaitLink'); if (a && a.site === SITE) awaitLink = a; } catch (e) {}
+    }
+    if (awaitLink && Date.now() < awaitLink.until) await linkHere(awaitLink.chatId, p);
+  }
+  async function processPending() {
+    if (!alive()) return false;
+    let pd;
+    try { ({ pending: pd } = await chrome.storage.local.get('pending')); } catch (e) { return false; }
+    if (!pd || pd.to !== SITE || Date.now() - pd.t > 5 * 60 * 1000) return false;
+    await chrome.storage.local.remove('pending');
+    const ed = await waitComposer(30000);
+    const full = pd.text + (pd.question ? '\n\n' + pd.question : '');
+    if (!ed) { copyBanner(full, pd.from); return true; }
+    await sleep(700);
+    if (pd.mode === 'send') {
+      const ok = await insertText(ed, full, true);
+      if (!ok) { copyBanner(full, pd.from); return true; }
+      await sleep(300);
+      await sendGemini();
+      toast(`Seguimos en ${NAME[SITE]} con la conversación de ${NAME[pd.from]}.`, 6000);
+      await setAwaitLink(pd.chatId);
+      for (let i = 0; i < 40 && !convPath(); i++) await sleep(500);
+      await checkAwaitLink();
+    } else if (pd.mode === 'prepend') {
+      prepend = { text: pd.text, chatId: pd.chatId, from: pd.from };
+      showChip(`Lo hablado en ${NAME[pd.from]} irá junto a tu próximo mensaje.`);
+      if (pd.question) await insertText(ed, pd.question, true);
+      await setAwaitLink(pd.chatId);
+    } else {
+      const ok = await attachFile(pd.text, `puente-desde-${pd.from}.txt`);
+      if (!ok) await insertText(ed, pd.text + '\n\n');
+      if (pd.question) await insertText(ed, pd.question);
+      toast(pd.question
+        ? `Tu pregunta está escrita y lo hablado en ${NAME[pd.from]} va adjunto. Pulsa Enter para enviarla.`
+        : `Lo hablado en ${NAME[pd.from]} va adjunto: escribe tu mensaje y envíalo como siempre.`, 9000);
+      await setAwaitLink(pd.chatId);
+    }
+    return true;
+  }
+
+  // Al enviar en Gemini con contexto pendiente, se pone delante y se envía todo junto.
+  async function deliverPrepend(ed, txt) {
+    const pre = prepend; prepend = null; hideChip();
+    const ok = await insertText(ed, pre.text + '\n\n' + txt, true);
+    if (!ok) { prepend = pre; showChip('No he podido añadir el contexto. Vuelve a intentarlo.'); return; }
+    await sleep(200);
+    await sendGemini();
+    if (pre.chatId) await setAwaitLink(pre.chatId);
+  }
+  async function interceptSend(e) {
+    const ed = findComposer(); if (!ed) return false;
+    const txt = composerText(ed);
+    if (SITE === 'gemini' && prepend && txt) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      deliverPrepend(ed, txt);
+      return true;
+    }
+    if (SITE === 'claude' && D && D.cfg.mode === 'auto' && !available('claude') && available('gemini') && txt) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      toast('Claude está agotado: tu mensaje va a Gemini.');
+      switchTo('gemini', { reason: 'limit', question: txt });
+      return true;
+    }
+    return false;
+  }
+  document.addEventListener('keydown', e => {
+    if (e.__puente || sending || e.isComposing || e.key !== 'Enter' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
+    const ed = findComposer();
+    if (!ed || !(e.target === ed || ed.contains(e.target))) return;
+    interceptSend(e);
+  }, true);
+  document.addEventListener('click', e => {
+    if (sending || host.contains(e.target)) return;
+    const b = e.target.closest && e.target.closest(SEL.send);
+    if (b) interceptSend(e);
+  }, true);
+
+  /* =================== Contexto compartido en chats nuevos =================== */
+  let ctxDoneFor = '';
+  async function maybeContext() {
+    if (!alive() || !isHome()) return;
+    const key = location.href;
+    if (ctxDoneFor === key) return;
+    ctxDoneFor = key;
+    await refresh();
+    if (!D.cfg.ctx) return;
+    const proj = projectFor(SITE, projectPath());
+    const text = PUENTE.block({ header: 'Contexto compartido entre Claude y Gemini.', withMem: true, instr: D.instr, mem: D.mem, project: proj });
+    if (SITE === 'gemini') {
+      prepend = { text, chatId: null, from: null };
+      showChip('Tu memoria e instrucciones compartidas irán con tu primer mensaje.');
+      return;
+    }
+    const ed = await waitComposer(10000);
+    if (!ed || location.href !== key || !isHome()) return;
+    await sleep(600);
+    const ok = await attachFile(text, 'puente-contexto.txt');
+    if (!ok) toast('No he podido adjuntar la memoria compartida. Puedes ponerla desde el menú ☰.');
+  }
+
+  /* =================== Guardar la memoria marcada con «Recordar:» =================== */
+  let capT = 0;
+  function scheduleCapture() { clearTimeout(capT); capT = setTimeout(capture, 4000); }
+  async function capture() {
+    if (!alive() || !D || !D.cfg.capture) return;
+    const found = [];
+    for (const a of [...document.querySelectorAll(SEL.ai)].slice(-6)) {
+      for (const m of (a.innerText || '').matchAll(/^\s*\**\s*Recordar\s*\**\s*:\s*\**\s*(.+?)\s*\**\s*$/gim)) found.push(m[1]);
+    }
+    if (!found.length) return;
+    try {
+      const added = await PUENTE.addMem(found, SITE);
+      if (added.length) toast(`${NAME[SITE]} ha guardado en la memoria compartida: ` + added.join(' · '), 6000);
+    } catch (e) { toast(e.message); }
+  }
+
+  /* =================== Marcas en la lista de chats y bloque plegado =================== */
+  let badgeT = 0;
+  function paintBadges(now) {
+    clearTimeout(badgeT);
+    badgeT = setTimeout(() => {
+      if (!D) return;
+      const linked = new Set(Object.values(D.chats).filter(c => c.claude && c.gemini).map(c => c[SITE]));
+      const mine = convPath();
+      for (const a of document.querySelectorAll('a[href]')) {
+        if (host.contains(a)) continue;
+        let p; try { p = new URL(a.href, location.href); } catch (e) { continue; }
+        if (p.origin !== location.origin) continue;
+        const pp = p.pathname.replace(/\/+$/, '');
+        const has = a.querySelector(':scope .puente-badge');
+        const want = linked.has(pp) && pp !== '';
+        if (want && !has) {
+          const b = document.createElement('span');
+          b.className = 'puente-badge'; b.textContent = 'C+G'; b.title = 'Chat compartido entre Claude y Gemini';
+          (a.querySelector('[class*="truncate"], .conversation-title, span') || a).appendChild(b);
+        } else if (!want && has) has.remove();
+      }
+      $('carry').title = mine && linked.has(mine) ? `Seguir este chat compartido en ${NAME[OTHER]}` : `Llevar este chat a ${NAME[OTHER]}`;
+    }, now ? 0 : 1200);
+  }
+  function foldBlocks() {
+    for (const n of document.querySelectorAll(SEL.user)) {
+      if (host.contains(n) || n.dataset.puente === '1') continue;
+      const el = SITE === 'gemini' ? (n.querySelector('.query-text') || n) : n;
+      const raw = el.textContent || '';
+      if (!raw.includes(PUENTE.MARK)) continue;
+      n.dataset.puente = '1';
+      const from = NAME[OTHER];
+      const count = (raw.match(/(^|\n)\s*(Yo|Claude|Gemini):\s/g) || []).length;
+      const rest = PUENTE.stripBlock(el.innerText || raw).rest;
+      const box = document.createElement('div');
+      box.className = 'puente-ctx';
+      box.innerHTML = `↪ Contexto de ${esc(from)}${count ? ` (${count} mensajes)` : ''} y memoria compartida<button type="button">Ver</button>${rest ? `<div class="q">${esc(rest)}</div>` : ''}`;
+      el.classList.add('puente-hide');
+      el.insertAdjacentElement('beforebegin', box);
+      box.querySelector('button').onclick = ev => { ev.stopPropagation(); const h = el.classList.toggle('puente-hide'); ev.target.textContent = h ? 'Ver' : 'Ocultar'; };
+    }
+  }
+
+  /* =================== Detectar que se ha acabado el uso =================== */
+  function parseReset(t) {
+    const days = { sun: 0, sunday: 0, domingo: 0, mon: 1, monday: 1, lunes: 1, tue: 2, tues: 2, tuesday: 2, martes: 2, wed: 3, wednesday: 3, miércoles: 3, miercoles: 3, thu: 4, thur: 4, thursday: 4, jueves: 4, fri: 5, friday: 5, viernes: 5, sat: 6, saturday: 6, sábado: 6, sabado: 6 };
+    const m = t.match(/(?:resets?|until|hasta(?:\s+el)?|se restablece|se renueva|vuelve)\s*(?:el\s+)?(?:(\p{L}+)\.?\s+)?(?:at\s+|a\s+las\s+|a\s+la\s+)?(\d{1,2})(?:[:.h](\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/iu);
+    if (!m) return null;
+    let h = +m[2]; const mi = +(m[3] || 0); const ap = m[4]; const day = (m[1] || '').toLowerCase();
+    if (ap) { const pm = /p/i.test(ap); if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
+    if (h > 23 || mi > 59) return null;
+    const d = new Date(); d.setSeconds(0, 0); d.setHours(h, mi);
+    if (day && day in days) { let add = (days[day] - d.getDay() + 7) % 7; if (add === 0 && d <= new Date()) add = 7; d.setDate(d.getDate() + add); }
+    else if (d <= new Date()) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  const IGNORE = ', [contenteditable="true"], textarea, nav, aside, header, a, h1, h2, [role="navigation"], [role="menu"], [role="listbox"], [role="tooltip"], [role="button"], bard-sidenav, side-navigation-v2, conversations-list, mat-sidenav, .puente-ctx';
+  const inMessage = el => !!el.closest(MSG_SCOPE + IGNORE);
+  function blockOf(el) {
+    let b = el;
+    while (b && b !== document.body && b.parentElement && (b.innerText || '').length < 40) b = b.parentElement;
+    return b;
+  }
+  function testEl(el) {
+    if (!el || el === host || host.contains(el) || inMessage(el)) return;
+    const b = blockOf(el);
+    if (!b || inMessage(b)) return;
+    const t = (b.innerText || '').trim();
+    if (t.length < 8 || t.length > 600) return;
+    if (LIMIT_RE.test(t)) onLimit(t);
+  }
+  function scan(node) {
+    if (!node) return;
+    if (node.nodeType === 3) { if (KEY_RE.test(node.data)) testEl(node.parentElement); return; }
+    if (node.nodeType !== 1 || node === host) return;
+    const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    let n, k = 0;
+    while ((n = w.nextNode()) && k++ < 20000) if (KEY_RE.test(n.data)) testEl(n.parentElement);
+  }
+  let limitAt = 0, countdown = 0;
+  function closeBanner() { clearInterval(countdown); $('banner').hidden = true; }
+  function countdownBanner(html, goLabel, stayLabel, secs, go, stay) {
+    const b = $('banner');
+    b.innerHTML = html.replace('{s}', `<b id="bsec">${secs}</b>`) + `<div class="bb"><button class="pri" id="bgo">${esc(goLabel)}</button><button class="sec" id="bno">${esc(stayLabel)}</button></div>`;
+    b.hidden = false;
+    clearInterval(countdown);
+    const doGo = () => { closeBanner(); go(); };
+    $('bgo').onclick = doGo;
+    $('bno').onclick = () => { closeBanner(); if (stay) stay(); };
+    if (secs > 0) {
+      let s = secs;
+      countdown = setInterval(() => { s--; const el = $('bsec'); if (el) el.textContent = s; if (s <= 0) doGo(); }, 1000);
+    }
+  }
+  async function onLimit(text) {
+    if (Date.now() - limitAt < 10 * 60 * 1000) return;
+    limitAt = Date.now();
+    let resetAt = parseReset(text); const guess = !resetAt;
+    if (guess) resetAt = Date.now() + 5 * 3600 * 1000;
+    try { await chrome.runtime.sendMessage({ type: 'limit', site: SITE, resetAt, guess }); } catch (e) {}
+    await refresh();
+    const when = guess ? '' : ' hasta ' + hhmm(resetAt);
+    if (!available(OTHER)) {
+      const l = D.limits[OTHER];
+      const b = $('banner');
+      b.innerHTML = `<b>Se ha acabado tu uso de ${NAME[SITE]}${esc(when)}.</b><span>${NAME[OTHER]} también está agotado${l && l.resetAt && !l.guess ? ' hasta ' + esc(hhmm(l.resetAt)) : ''}. Te aviso cuando vuelva uno de los dos.</span><div class="bb"><button class="sec" id="bno">Cerrar</button></div>`;
+      b.hidden = false; $('bno').onclick = closeBanner;
+      return;
+    }
+    const auto = D.cfg.mode === 'auto';
+    const go = () => switchTo(OTHER, { reason: 'limit', question: composerText(findComposer()) });
+    const msg = auto
+      ? `<b>Se ha acabado tu uso de ${NAME[SITE]}${esc(when)}.</b><span>Seguimos en ${NAME[OTHER]} con esta conversación en {s} s…</span>`
+      : `<b>Se ha acabado tu uso de ${NAME[SITE]}${esc(when)}.</b><span>Puedes seguir esta conversación en ${NAME[OTHER]}.</span>`;
+    countdownBanner(msg, `Seguir en ${NAME[OTHER]} ahora`, auto ? 'Quedarme aquí' : 'Cerrar', auto ? Math.max(1, D.cfg.countdown) : 0, go);
+  }
+
+  /* =================== Volver a Claude cuando se renueva el uso =================== */
+  let backAsked = false;
+  async function backLoop() {
+    if (!alive() || !D || SITE !== 'gemini' || backAsked) return;
+    if (D.cfg.mode !== 'auto' || !D.cfg.back || !D.away || !available('claude')) return;
+    if (generating() || composerText(findComposer()) || !$('banner').hidden) return;
+    backAsked = true;
+    const back = async () => { await chrome.storage.local.remove('away'); switchTo('claude', { reason: convPath() ? 'back' : 'manual' }); };
+    countdownBanner(`<b>Claude vuelve a estar disponible.</b><span>Volvemos a Claude${convPath() ? ' con esta conversación' : ''} en {s} s…</span>`,
+      'Volver a Claude ahora', 'Quedarme en Gemini', Math.max(3, D.cfg.countdown + 3), back,
+      async () => { await chrome.storage.local.remove('away'); });
+  }
+  let homeChecked = false;
+  async function homeRedirect() {
+    if (homeChecked || SITE !== 'claude' || !isHome() || !D) return false;
+    homeChecked = true;
+    if (D.cfg.mode !== 'auto' || available('claude') || !available('gemini')) return false;
+    const l = D.limits.claude;
+    toast(`Claude está agotado${l && l.resetAt && !l.guess ? ' hasta ' + hhmm(l.resetAt) : ''}: te llevo a Gemini.`, 5000);
+    await sleep(1500);
+    await saveAway('gemini', null);
+    location.assign(HOME.gemini);
+    return true;
+  }
+
+  /* =================== Barra superior =================== */
+  function renderBar() {
+    if (!D) return;
+    const min = !!D.cfg.barMin;
+    $('bar').hidden = min; $('mini').hidden = !min;
+    for (const b of root.querySelectorAll('.s')) {
+      const s = b.dataset.site;
+      b.classList.toggle('on', s === SITE);
+      const l = D.limits[s];
+      const off = !available(s);
+      b.classList.toggle('off', off);
+      $('l' + s).textContent = off ? (l.resetAt && !l.guess ? ' · ' + hhmm(l.resetAt) : ' · agotado') : '';
+      b.title = s === SITE ? `Estás en ${NAME[s]}` : (off ? `${NAME[s]} está agotado` : `Ir a ${NAME[s]}`);
+    }
+    $('mode').textContent = D.cfg.mode === 'auto' ? 'Auto' : 'Manual';
+    $('mode').classList.toggle('auto', D.cfg.mode === 'auto');
+    $('mode').title = D.cfg.mode === 'auto' ? 'Automático: si se acaba el uso, pasa sola a la otra IA. Pulsa para cambiar a manual.' : 'Manual: tú decides cuándo cambiar. Pulsa para cambiar a automático.';
+    $('carry').hidden = !convPath();
+    const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0;
+    $('dot').hidden = !upd;
+    if (D.cfg.barPos && !min) {
+      const bar = $('bar');
+      bar.classList.add('moved');
+      bar.style.left = Math.min(Math.max(4, D.cfg.barPos.x), innerWidth - 120) + 'px';
+      bar.style.top = Math.min(Math.max(4, D.cfg.barPos.y), innerHeight - 40) + 'px';
+    }
+  }
+  for (const b of root.querySelectorAll('.s')) b.onclick = () => {
+    const s = b.dataset.site;
+    if (s === SITE) return;
+    if (!available(s)) {
+      const l = D.limits[s];
+      toast(`${NAME[s]} está agotado${l && l.resetAt && !l.guess ? ' hasta ' + hhmm(l.resetAt) : ''}. Si ya ha vuelto, pulsa otra vez.`);
+      D.limits[s] = null;
+      chrome.storage.local.get('limits').then(({ limits = {} }) => { delete limits[s]; chrome.storage.local.set({ limits }); });
+      return;
+    }
+    if (s === 'claude') chrome.storage.local.remove('away');
+    switchTo(s, { reason: 'manual' });
+  };
+  $('carry').onclick = () => { if (OTHER === 'claude') chrome.storage.local.remove('away'); switchTo(OTHER, { reason: 'carry' }); };
+  $('mode').onclick = async () => { await PUENTE.setCfg({ mode: D.cfg.mode === 'auto' ? 'manual' : 'auto' }); await refresh(); toast(D.cfg.mode === 'auto' ? 'Modo automático: si se acaba el uso, paso sola a la otra IA.' : 'Modo manual: cambias tú cuando quieras.'); };
+  $('min').onclick = () => PUENTE.setCfg({ barMin: true });
+  $('mini').onclick = () => PUENTE.setCfg({ barMin: false });
+  $('menu').onclick = () => togglePanel();
+  (() => {
+    let drag = null;
+    $('grip').addEventListener('pointerdown', e => {
+      const r = $('bar').getBoundingClientRect();
+      drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+      $('grip').setPointerCapture(e.pointerId);
+    });
+    $('grip').addEventListener('pointermove', e => {
+      if (!drag) return;
+      const bar = $('bar'); bar.classList.add('moved');
+      bar.style.left = Math.min(Math.max(4, e.clientX - drag.dx), innerWidth - 120) + 'px';
+      bar.style.top = Math.min(Math.max(4, e.clientY - drag.dy), innerHeight - 40) + 'px';
+    });
+    $('grip').addEventListener('pointerup', () => {
+      if (!drag) return; drag = null;
+      const r = $('bar').getBoundingClientRect();
+      PUENTE.setCfg({ barPos: { x: Math.round(r.left), y: Math.round(r.top) } });
+    });
+    $('grip').addEventListener('dblclick', () => { $('bar').classList.remove('moved'); $('bar').style.left = ''; $('bar').style.top = ''; PUENTE.setCfg({ barPos: null }); });
+  })();
+
+  /* =================== Panel =================== */
+  let tab = 'mem', memFilter = 'all', editing = null;
+  function togglePanel(force) {
+    const p = $('panel');
+    p.hidden = force === undefined ? !p.hidden : !force;
+    if (!p.hidden) renderPanel();
+  }
+  $('close').onclick = () => togglePanel(false);
+  $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of root.querySelectorAll('.tb')) x.classList.toggle('on', x === b); renderPanel(); };
+  const whoTag = by => `<span class="who" style="background:${COLOR[by] || COLOR.tu}">${esc(NAME[by] || 'Tú')}</span>`;
+  async function renderPanel() {
+    if (!alive()) return;
+    await refresh();
+    const body = $('pbody');
+    const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0
+      ? `<div class="upd"><b>Hay una versión nueva (${esc(D.update.version)}).</b> Cierra la app y vuelve a abrirla para instalarla.${D.update.notas ? '<br>' + esc(D.update.notas) : ''}</div>` : '';
+    if (tab === 'mem') {
+      const list = D.mem.slice().reverse().filter(m => memFilter === 'all' || (m.by || 'tu') === memFilter);
+      const n = k => D.mem.filter(m => (m.by || 'tu') === k).length;
+      body.innerHTML = upd + `
+        <div class="filters">
+          <button class="f ${memFilter === 'all' ? 'on' : ''}" data-f="all">Todo (${D.mem.length})</button>
+          <button class="f ${memFilter === 'claude' ? 'on' : ''}" data-f="claude">Claude (${n('claude')})</button>
+          <button class="f ${memFilter === 'gemini' ? 'on' : ''}" data-f="gemini">Gemini (${n('gemini')})</button>
+          <button class="f ${memFilter === 'tu' ? 'on' : ''}" data-f="tu">Tú (${n('tu')})</button>
+        </div>
+        <div class="list">${list.length ? list.map(m => editing === m.id
+          ? `<div class="mi">${whoTag(m.by || 'tu')}<input id="edinp" value="${esc(m.text)}"><button class="ic" data-save="${esc(m.id)}" title="Guardar">✓</button></div>`
+          : `<div class="mi">${whoTag(m.by || 'tu')}<span class="txt">${esc(m.text)}</span><button class="ic" data-edit="${esc(m.id)}" title="Editar" aria-label="Editar">✎</button><button class="ic" data-del="${esc(m.id)}" title="Borrar" aria-label="Borrar">×</button></div>`).join('')
+          : '<div class="empty">Todavía no hay nada. Las IAs guardan aquí lo que aprenden de ti, y tú puedes añadir cosas abajo o seleccionando texto en la página.</div>'}</div>
+        <div class="row"><input id="newmem" placeholder="Añadir un dato sobre ti" aria-label="Nuevo dato"><button class="sec" id="addmem">Añadir</button></div>
+        <button class="sec full" id="askmem">Pedir a ${NAME[SITE]} que guarde lo que ha aprendido en este chat</button>
+        <p class="note">Las dos IAs reciben esta memoria al empezar cada chat, con quién guardó cada dato. Si les preguntas qué recuerdan de ti, te dicen lo de las dos.</p>`;
+      body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { memFilter = b.dataset.f; renderPanel(); });
+      body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await PUENTE.delMem(b.dataset.del); renderPanel(); });
+      body.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = b.dataset.edit; renderPanel().then(() => { const i = $('pbody').querySelector('#edinp'); if (i) { i.focus(); i.select(); } }); });
+      const saveEdit = async () => { const i = body.querySelector('#edinp'); if (i && editing) await PUENTE.editMem(editing, i.value); editing = null; renderPanel(); };
+      body.querySelectorAll('[data-save]').forEach(b => b.onclick = saveEdit);
+      const ei = body.querySelector('#edinp'); if (ei) ei.onkeydown = e => { if (e.key === 'Enter') saveEdit(); if (e.key === 'Escape') { editing = null; renderPanel(); } };
+      const add = async () => { const i = body.querySelector('#newmem'); const v = i.value.trim(); if (!v) return; try { await PUENTE.addMem([v], 'tu'); renderPanel(); } catch (e) { toast(e.message); } };
+      body.querySelector('#addmem').onclick = add;
+      body.querySelector('#newmem').onkeydown = e => { if (e.key === 'Enter') add(); };
+      body.querySelector('#askmem').onclick = async () => {
+        const ed = findComposer(); if (!ed) { toast('No encuentro la caja de escribir'); return; }
+        togglePanel(false);
+        const ok = await insertText(ed, 'Antes de seguir: haz una lista de los datos duraderos sobre mí que hayas aprendido en esta conversación (mi nombre, a qué me dedico, mis gustos, mis proyectos, cómo quiero que me respondas…). Pon cada dato en una línea que empiece por «Recordar:». Si no hay ninguno nuevo, dilo.');
+        if (ok) toast(SITE === 'claude' ? 'Pulsa Enter: lo que marque con «Recordar:» se guardará solo' : 'Pulsa Enter: lo que marque con «Recordar:» se guardará solo');
+      };
+    } else if (tab === 'chats') {
+      const list = Object.values(D.chats).sort((a, b) => b.t - a.t);
+      body.innerHTML = upd + (list.length ? '<div class="list">' + list.map(c => `
+        <div class="card"><b>${esc(c.title)}</b>
+          <div class="tags">${c.claude ? '<span class="tag" style="color:var(--c)">Claude</span>' : ''}${c.gemini ? '<span class="tag" style="color:var(--g)">Gemini</span>' : ''}${c.claude && c.gemini ? '<span class="puente-badge" style="display:inline-flex;margin:0;padding:0 5px;border-radius:999px;font:700 9.5px/16px system-ui;color:#fff;background:linear-gradient(90deg,var(--c),var(--g))">C+G</span>' : '<span class="tag">pendiente de enlazar</span>'}</div>
+          <div class="btns">${c.claude ? `<button class="sec" data-open="claude" data-id="${esc(c.id)}">Abrir en Claude</button>` : ''}${c.gemini ? `<button class="sec" data-open="gemini" data-id="${esc(c.id)}">Abrir en Gemini</button>` : ''}<button class="sec" data-unlink="${esc(c.id)}" title="Deja de estar compartido; los chats siguen en cada IA">Dejar de compartir</button></div>
+        </div>`).join('') + '</div>'
+        : '<div class="empty">Todavía no hay chats compartidos. Se crean solos cuando una conversación pasa de una IA a la otra, o cuando pulsas ⇄ en la barra.</div>') +
+        '<p class="note">Un chat compartido existe en las dos IAs, cada uno en su lista, con la marca C+G. Al cambiar, la otra recibe lo que se habló mientras tanto.</p>';
+      body.querySelectorAll('[data-open]').forEach(b => b.onclick = () => {
+        const c = D.chats[b.dataset.id]; const s = b.dataset.open;
+        if (s === 'claude') chrome.storage.local.remove('away');
+        if (s === SITE) location.assign(ORIGIN[s] + c[s]);
+        else switchToChat(c, s);
+      });
+      body.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => { await PUENTE.delChat(b.dataset.unlink); await refresh(); paintBadges(true); renderPanel(); });
+    } else if (tab === 'proj') {
+      const here = projectPath();
+      const linkedHere = here ? projectFor(SITE, here) : null;
+      const free = D.projects.filter(p => !p[SITE]);
+      body.innerHTML = upd + (here
+        ? (linkedHere
+          ? `<div class="card"><b>Estás en el proyecto «${esc(linkedHere.name)}».</b><span class="note" style="margin:0">${linkedHere[OTHER] ? `Enlazado con ${NAME[OTHER]}.` : `Falta enlazarlo en ${NAME[OTHER]}: abre allí el proyecto equivalente y pulsa «Enlazar».`}</span></div>`
+          : `<div class="card"><b>Enlazar este proyecto de ${NAME[SITE]}</b>
+              <select id="plink"><option value="new">Como proyecto compartido nuevo</option>${free.map(p => `<option value="${esc(p.id)}">Con «${esc(p.name)}» (ya enlazado en ${NAME[OTHER]})</option>`).join('')}</select>
+              <button class="pri" id="plinkgo">Enlazar</button></div>`)
+        : `<div class="empty">Para enlazar un proyecto, abre un proyecto de ${NAME[SITE]} (${SITE === 'claude' ? 'Proyectos' : 'Notebooks'}) y vuelve aquí.</div>`) +
+        '<div class="sh">Proyectos compartidos</div>' +
+        (D.projects.length ? '<div class="list">' + D.projects.map(p => `
+          <div class="card"><b>${esc(p.name)}</b>
+            <div class="tags"><span class="tag" style="color:var(--c)">Claude ${p.claude ? '✓' : '–'}</span><span class="tag" style="color:var(--g)">Gemini ${p.gemini ? '✓' : '–'}</span></div>
+            <textarea class="ta" style="min-height:70px" data-pinstr="${esc(p.id)}" placeholder="Instrucciones del proyecto para las dos IAs">${esc(p.instr || '')}</textarea>
+            <div class="btns">${p.claude ? `<button class="sec" data-popen="claude" data-id="${esc(p.id)}">Abrir en Claude</button>` : ''}${p.gemini ? `<button class="sec" data-popen="gemini" data-id="${esc(p.id)}">Abrir en Gemini</button>` : ''}<button class="sec" data-pdel="${esc(p.id)}">Quitar enlace</button></div>
+          </div>`).join('') + '</div>'
+          : '<div class="empty">Ninguno todavía.</div>') +
+        `<p class="note">Los chats de un proyecto enlazado se pasan al proyecto equivalente de la otra IA, con sus instrucciones. Crear el proyecto en Claude lo haces tú (sus condiciones no dejan que lo haga un programa).</p>`;
+      const go = body.querySelector('#plinkgo');
+      if (go) go.onclick = async () => {
+        const v = body.querySelector('#plink').value;
+        const p = v === 'new' ? { id: PUENTE.newId(), name: projectName(), instr: '', claude: null, gemini: null } : D.projects.find(x => x.id === v);
+        p[SITE] = here; if (v === 'new') p.name = projectName();
+        await PUENTE.putProject(p); toast('Proyecto enlazado'); renderPanel();
+      };
+      body.querySelectorAll('[data-pinstr]').forEach(t => t.onchange = async () => { const p = D.projects.find(x => x.id === t.dataset.pinstr); if (p) { p.instr = t.value; await PUENTE.putProject(p); toast('Instrucciones del proyecto guardadas'); } });
+      body.querySelectorAll('[data-popen]').forEach(b => b.onclick = () => { const p = D.projects.find(x => x.id === b.dataset.id); if (b.dataset.popen === 'claude') chrome.storage.local.remove('away'); location.assign(ORIGIN[b.dataset.popen] + p[b.dataset.popen]); });
+      body.querySelectorAll('[data-pdel]').forEach(b => b.onclick = async () => { await PUENTE.delProject(b.dataset.pdel); renderPanel(); });
+    } else if (tab === 'instr') {
+      body.innerHTML = upd + `<div class="sh">Instrucciones para las dos IAs</div>
+        <textarea class="ta" id="instr" placeholder="Por ejemplo: Háblame de tú, con respuestas cortas y directas.">${esc(D.instr)}</textarea>
+        <div class="row"><button class="pri" id="instrsave">Guardar</button><button class="sec" id="instrcopy">Copiar</button></div>
+        <p class="note">Las reciben las dos al empezar cada chat y al pasar una conversación de una a otra. Si además las quieres en sus propios ajustes, cópialas y pégalas en Claude (Ajustes → General → preferencias personales) y en Gemini (Instrucciones para Gemini).</p>`;
+      body.querySelector('#instrsave').onclick = async () => { await PUENTE.save({ instr: body.querySelector('#instr').value }); toast('Instrucciones guardadas'); };
+      body.querySelector('#instrcopy').onclick = async () => { try { await navigator.clipboard.writeText(body.querySelector('#instr').value); toast('Copiadas'); } catch (e) { toast('No se han podido copiar'); } };
+    } else {
+      const c = D.cfg;
+      body.innerHTML = upd + `<div class="sh">Cuando se acaba el uso</div>
+        <label class="tg"><input type="radio" name="mode" value="auto" ${c.mode === 'auto' ? 'checked' : ''}><span><b>Automático.</b> Pasa sola a la otra IA con la conversación, tras una cuenta atrás de <input id="cd" type="number" min="1" max="60" value="${esc(c.countdown)}" style="width:52px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink)"> s.</span></label>
+        <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
+        <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Volver sola a Claude cuando se renueve su uso (en automático)</span></label>
+        <div class="sh">Memoria</div>
+        <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Pasar la memoria y las instrucciones al empezar cada chat nuevo</span></label>
+        <label class="tg"><input type="checkbox" id="capture" ${c.capture ? 'checked' : ''}><span>Guardar sola lo que cada IA marque con «Recordar:»</span></label>
+        <div class="sh">Tus datos</div>
+        <div class="btns"><button class="sec" id="exp">Exportar copia</button><button class="sec" id="imp">Importar copia</button><button class="sec" id="wipe">Borrar la memoria</button></div>
+        <div class="sh">Versión</div>
+        <div class="note" style="margin-top:0">Versión ${esc(VER)}. ${D.update && D.update.checked ? 'Última comprobación: ' + esc(new Date(D.update.checked).toLocaleString('es-ES')) + '.' : ''}</div>
+        <button class="sec full" id="chk">Buscar actualizaciones</button>`;
+      body.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => PUENTE.setCfg({ mode: r.value }));
+      body.querySelector('#cd').onchange = e => PUENTE.setCfg({ countdown: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 5)) });
+      ['back', 'ctx', 'capture'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
+      body.querySelector('#exp').onclick = async () => {
+        const d = await chrome.storage.local.get(['mem', 'instr', 'chats', 'projects', 'cfg']);
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'claude-gemini', v: VER, ...d }, null, 1)], { type: 'application/json' }));
+        a.download = 'claude-gemini-copia.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      };
+      body.querySelector('#imp').onclick = () => $('impfile').click();
+      body.querySelector('#wipe').onclick = async () => { if (confirm('¿Borrar toda la memoria compartida? No se puede deshacer.')) { await PUENTE.clearMem(); toast('Memoria borrada'); renderPanel(); } };
+      body.querySelector('#chk').onclick = async () => {
+        toast('Buscando…');
+        try {
+          const r = await chrome.runtime.sendMessage({ type: 'checkUpdate' });
+          if (!r || !r.update) toast('No he podido comprobarlo ahora.');
+          else if (PUENTE.cmpVer(r.update.version, VER) > 0) toast(`Hay una versión nueva (${r.update.version}). Cierra la app y vuelve a abrirla.`, 7000);
+          else toast('Tienes la última versión.');
+        } catch (e) { toast('No he podido comprobarlo ahora.'); }
+        renderPanel();
+      };
+    }
+  }
+  $('impfile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f) return;
+    try {
+      const d = JSON.parse(await f.text());
+      if (d.app !== 'claude-gemini') throw new Error('x');
+      const cur = await PUENTE.get();
+      const have = new Set(cur.mem.map(m => PUENTE.norm(m.text)));
+      const mem = cur.mem.concat((d.mem || []).filter(m => m && m.text && !have.has(PUENTE.norm(m.text))));
+      await PUENTE.save({ mem, instr: d.instr || cur.instr, chats: { ...(d.chats || {}), ...cur.chats }, projects: cur.projects.concat((d.projects || []).filter(p => !cur.projects.some(x => x.id === p.id))) });
+      toast('Copia importada'); renderPanel();
+    } catch (err) { toast('Ese archivo no es una copia de esta app'); }
+  };
+  async function switchToChat(c, s) {
+    // Abrir un chat compartido en la otra IA llevando lo último que se habló aquí
+    if (convPath() && c[SITE] === convPath()) { switchTo(s, { reason: 'manual' }); return; }
+    location.assign(ORIGIN[s] + c[s]);
+  }
+
+  /* =================== Guardar texto seleccionado =================== */
+  let pillText = '';
+  document.addEventListener('mouseup', e => {
+    setTimeout(() => {
+      if (e.composedPath().includes(host)) return;
+      const s = getSelection(); const t = s && s.rangeCount ? s.toString().trim() : '';
+      const a = s && s.anchorNode ? (s.anchorNode.nodeType === 1 ? s.anchorNode : s.anchorNode.parentElement) : null;
+      if (!t || t.length < 3 || t.length > 2000 || (a && a.closest('[contenteditable="true"], textarea, input'))) { $('pill').hidden = true; return; }
+      const r = s.getRangeAt(0).getBoundingClientRect();
+      const p = $('pill');
+      p.style.left = Math.min(innerWidth - 190, Math.max(8, r.left + r.width / 2 - 80)) + 'px';
+      p.style.top = (r.top > 52 ? r.top - 44 : r.bottom + 8) + 'px';
+      p.hidden = false; pillText = t;
+    }, 10);
+  });
+  document.addEventListener('mousedown', e => { if (!e.composedPath().includes($('pill'))) $('pill').hidden = true; }, true);
+  $('pill').onclick = async () => {
+    $('pill').hidden = true;
+    const lines = pillText.split(/\n+/).map(l => PUENTE.clean(l)).filter(l => l.length > 1).slice(0, 20);
+    try {
+      const added = await PUENTE.addMem(lines.length > 1 ? lines : [pillText], 'tu');
+      toast(added.length ? `Guardado en la memoria compartida (${added.length})` : 'Eso ya estaba en la memoria');
+      getSelection().removeAllRanges();
+    } catch (e) { toast(e.message); }
+  };
+
+  /* =================== Arranque y cambios de página =================== */
+  try {
+    chrome.runtime.onMessage.addListener(m => { if (m && m.type === 'togglePanel') togglePanel(); });
+    chrome.storage.onChanged.addListener(async (ch, area) => {
+      if (area !== 'local') return;
+      await refresh();
+      if (ch.chats) paintBadges();
+      if (!$('panel').hidden && !(ch.chats && Object.keys(ch).length === 1 && tab !== 'chats')) {
+        const a = root.activeElement;
+        if (!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'))) renderPanel();
+      }
+    });
+  } catch (e) {}
+
+  let lastHref = '';
+  async function onNav() {
+    lastHref = location.href;
+    if (prepend && prepend.chatId === null && !isHome()) { prepend = null; hideChip(); }
+    await checkAwaitLink();
+    if (await homeRedirect()) return;
+    const got = await processPending();
+    if (!got) maybeContext();
+    scheduleCapture(); scheduleLog(); paintBadges(); renderBar();
+  }
+  async function versionNotes() {
+    const c = D.cfg;
+    if (c.lastVer && PUENTE.cmpVer(VER, c.lastVer) > 0) toast(`App actualizada a la versión ${VER}.`, 6000);
+    if (c.lastVer !== VER) await PUENTE.setCfg({ lastVer: VER });
+    if (D.update && PUENTE.cmpVer(D.update.version, VER) > 0 && c.updToast !== D.update.version) {
+      setTimeout(() => toast(`Hay una versión nueva (${D.update.version}). Cierra la app y vuelve a abrirla para instalarla.`, 8000), 6500);
+      await PUENTE.setCfg({ updToast: D.update.version });
+    }
+  }
+  const mo = new MutationObserver(muts => {
+    for (const m of muts) {
+      if (m.type === 'characterData') scan(m.target);
+      else for (const n of m.addedNodes) scan(n);
+    }
+    scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks();
+  });
+  (async () => {
+    await refresh();
+    await waitComposer(20000);
+    renderBar();
+    mo.observe(document.body, { childList: true, subtree: true, characterData: true });
+    scan(document.body);
+    foldBlocks();
+    await versionNotes();
+    onNav();
+    setInterval(() => { if (location.href !== lastHref) onNav(); }, 700);
+    setInterval(() => { backLoop(); if (D) renderBar(); }, 15000);
+    setTimeout(backLoop, 4000);
+    addEventListener('resize', renderBar);
+  })();
+})();
