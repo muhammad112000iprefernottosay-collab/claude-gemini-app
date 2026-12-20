@@ -1,0 +1,64 @@
+﻿CLAUDE + GEMINI
+===============
+Tu Claude y tu Gemini de verdad (claude.ai y gemini.google.com, con tus cuentas)
+en una sola ventana, con chats, proyectos y memoria compartidos, y paso de uno
+a otro cuando se acaba el uso.
+
+
+INSTALAR (Windows, con Google Chrome instalado)
+-----------------------------------------------
+1. Descomprime el zip: clic derecho -> Extraer todo.
+2. Abre la carpeta descomprimida y haz doble clic en Instalar.cmd.
+   Si Windows avisa de que "protegió tu PC", pulsa "Más información" y luego
+   "Ejecutar de todas formas".
+3. La app se abre por primera vez y te explica el único paso a mano:
+   activar la extensión una vez en su ventana (Modo de desarrollador ->
+   Cargar descomprimida -> pegar la ruta, que ya va copiada) e iniciar sesión
+   en Claude y en Gemini.
+4. Cierra esa ventana y abre la app desde el icono "Claude + Gemini" del
+   escritorio o del menú Inicio. A partir de ahí, siempre se abre directamente.
+
+
+CÓMO SE USA
+-----------
+- Barra de arriba: Claude | Gemini para cambiar. Se puede arrastrar desde los
+  puntitos de la izquierda y ocultar con "–".
+- Auto / Manual: en automático, si se acaba el uso de una IA, pasa sola a la
+  otra con la conversación. En manual te avisa y cambias tú.
+- ⇄: lleva el chat que tienes abierto a la otra IA (queda como chat compartido,
+  con la marca C+G en las dos listas).
+- ☰: memoria (con quién guardó cada dato), chats compartidos, proyectos,
+  instrucciones y ajustes.
+- En Gemini, los mensajes que pasa la app se envían solos.
+- En Claude, la app no envía nada por su cuenta (sus condiciones no lo
+  permiten): lo hablado en Gemini va adjunto y se envía junto con tu siguiente
+  mensaje, con el Enter de siempre.
+
+
+ACTUALIZACIONES
+---------------
+Cada vez que abres la app, mira en GitHub si hay una versión nueva. Si la hay,
+la descarga y la instala sola antes de abrirse. Si la app ya estaba abierta,
+se instala la próxima vez que la abras (en el menú ☰ verás el aviso).
+
+Mientras las subas a mano (es temporal), así se sube una versión nueva:
+1. Descomprime el zip nuevo que te pase Claude.
+2. Entra en https://github.com/muhammad112000iprefernottosay-collab/claude-gemini-app
+3. Pulsa "Add file" -> "Upload files".
+4. Abre la carpeta descomprimida, selecciona TODO lo que hay dentro (Ctrl+A)
+   y arrástralo a la página de GitHub. Tienen que quedar version.json,
+   Instalar.cmd, LEEME.txt y las carpetas app y extension en la raíz del
+   repositorio (no dentro de otra carpeta).
+5. Pulsa "Commit changes".
+
+
+DESINSTALAR
+-----------
+Menú Inicio -> Claude + Gemini -> Desinstalar Claude + Gemini.
+Si quieres conservar la memoria, antes: ☰ -> Ajustes -> Exportar copia.
+
+
+TUS DATOS
+---------
+La memoria, los chats compartidos y los ajustes se guardan solo en tu ordenador,
+dentro de la app. En GitHub solo está el código de la app, sin tus datos.
