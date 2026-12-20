@@ -1,4 +1,4 @@
 {
-  "version": "2.0.0",
-  "notas": "Primera versión de la app."
+  "version": "2.0.1",
+  "notas": "Ya no sale el aviso de primera vez cada vez que abres la app, se abre siempre como ventana propia sin pestañas, y las actualizaciones llegan también a la carpeta de la extensión que usa Chrome."
 }
