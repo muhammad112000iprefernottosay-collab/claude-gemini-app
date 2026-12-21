@@ -13,7 +13,9 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   - `background.js`: alarmas, comprobación de versiones y **envío de informes** a GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
   y, si es mayor que la instalada, descarga el repositorio e instala la extensión nueva.
-- `version.json` y `extension/manifest.json` llevan **el mismo número de versión**.
+- `version.json`, `extension/manifest.json` y la constante `CODIGO` de `extension/background.js` llevan
+  **el mismo número de versión**. `CODIGO` es imprescindible: así la extensión nota que Chrome sigue
+  ejecutando un `background.js` viejo y se recarga sola.
 - `pruebas/`: réplicas de Claude y Gemini, un servidor local y la batería de pruebas.
 
 ## De dónde llegan los avisos
@@ -56,8 +58,11 @@ selectores y cambios de código.
    pieza, y si hace falta añade una variante en `pruebas/servidor.py`.
 7. Pasa las pruebas: `python3 -I pruebas/probar.py` desde la raíz del repositorio. Tiene que acabar
    en `FAILS: 0`. **Si falla algo, no publiques**: arregla y repite, o deja el aviso abierto.
+   Pasa también `python3 -I pruebas/actualizar.py` (tarda unos 3 minutos; lánzalo en segundo plano):
+   instala versiones anteriores y comprueba que se actualizan enteras. También debe dar `FAILS: 0`.
    Mira también alguna captura de `/tmp/puente-capturas` para ver que la barra se ve bien.
-8. Sube la versión (último número +1) en `extension/manifest.json` y en `version.json`, con unas
+8. Sube la versión (último número +1) en `extension/manifest.json`, en `CODIGO`
+   (`extension/background.js`) y en `version.json`, **antes** de pasar las pruebas, con unas
    `notas` cortas en español sencillo. Commit con mensaje `Version X.Y.Z: <qué cambia>` y
    `git push origin HEAD:main` (las etiquetas no se pueden subir desde las sesiones de Claude; por
    eso cada versión se reconoce por el mensaje de su commit).

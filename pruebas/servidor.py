@@ -37,6 +37,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header('Content-Type', ct)
         self.send_header('Content-Length', str(len(b)))
+        if ct.startswith('text/html'):  # las páginas reales no dejan meter marcos de fuera
+            self.send_header('Content-Security-Policy', "frame-src 'self'; child-src 'self'")
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Headers', '*')
         self.end_headers()

@@ -1166,7 +1166,41 @@
     }
     scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks();
   });
+  // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
+  async function checkFondo() {
+    let r = null;
+    try { r = await chrome.runtime.sendMessage({ type: 'codigo' }); } catch (e) {}
+    if (r && r.codigo === VER) return;
+    if (!chrome.runtime || !chrome.runtime.id) return;
+    const f = document.createElement('iframe');
+    f.style.display = 'none';
+    f.src = chrome.runtime.getURL('recargar.html');
+    document.documentElement.appendChild(f);
+    setTimeout(() => f.remove(), 15000);
+  }
+  // Al recargarse la extensión, lo que hay en esta página queda suelto: se refresca la página,
+  // pero nunca mientras haya algo escrito sin enviar o una respuesta a medias.
+  const SONDA = chrome.runtime.getURL('recargar.html');
+  let sueltoDesde = 0, lista = 0, sondeo = false;
+  const suelto = setInterval(async () => {
+    let vivo = false;
+    try { vivo = !!(chrome.runtime && chrome.runtime.id); } catch (e) {}
+    if (vivo || sondeo) return;
+    if (!sueltoDesde) sueltoDesde = Date.now();
+    // Hay que esperar a que la extensión vuelva: si se refresca antes, la página sale sin la barra
+    if (!lista) {
+      sondeo = true;
+      try { if ((await fetch(SONDA, { cache: 'no-store' })).ok) lista = Date.now(); } catch (e) {}
+      sondeo = false;
+      if (!lista && Date.now() - sueltoDesde > 15000) lista = Date.now();
+    }
+    if (!lista || Date.now() - lista < 1500) return;
+    if (composerText(PIEZAS.one('composer')) || PIEZAS.one('stop')) return;
+    clearInterval(suelto);
+    location.reload();
+  }, 500);
   (async () => {
+    checkFondo();
     await loadSalud();
     await refresh();
     await waitComposer(20000);

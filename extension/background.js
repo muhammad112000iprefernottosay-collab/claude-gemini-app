@@ -2,13 +2,18 @@
 // y manda los informes de la revisión propia (si algo deja de funcionar) a tu repositorio privado.
 importScripts('shared.js');
 
+// Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
+const CODIGO = '2.1.3';
+
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
-      if (msg.type === 'limit') {
+      if (msg.type === 'codigo') {
+        sendResponse({ ok: true, codigo: CODIGO });
+      } else if (msg.type === 'limit') {
         const { limits = {} } = await chrome.storage.local.get('limits');
         limits[msg.site] = { at: Date.now(), resetAt: msg.resetAt || null, guess: !!msg.guess };
         await chrome.storage.local.set({ limits });
@@ -214,14 +219,14 @@ async function ghSave(repo, token, remove) {
   return { ok: true, private: !!j.private };
 }
 
-// Si la app ha cambiado los archivos de la extensión en el disco, Chrome sigue usando los viejos
-// hasta que se recarga. Aquí se compara la versión del disco con la que está en marcha y se recarga sola.
+// Al actualizarse la app con Chrome cerrado, Chrome lee el manifest nuevo pero puede seguir
+// ejecutando la copia guardada de ESTE archivo. Por eso se compara CODIGO (escrito aquí dentro)
+// con la versión del manifest: si no coinciden, esta copia es vieja y hay que recargar.
 async function selfReload() {
-  try {
-    const disk = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
-    if (disk.version && disk.version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
-  } catch (e) {}
+  if (CODIGO === chrome.runtime.getManifest().version) return;
+  if (await PUENTE.puedeRecargar()) chrome.runtime.reload();
 }
-selfReload();
-chrome.alarms.create('selfReload', { periodInMinutes: 1 });
-chrome.alarms.onAlarm.addListener(a => { if (a.name === 'selfReload') selfReload(); });
+chrome.alarms.clear('selfReload'); // la usaba la 2.1.2
+// Normalmente lo pide antes la página (checkFondo en content.js), cuando ya está cargada. Esto es
+// el plan B, con espera: recargar mientras se abre una página la dejaría sin la barra.
+setTimeout(selfReload, 20000);

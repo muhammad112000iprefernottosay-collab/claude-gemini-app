@@ -27,6 +27,15 @@ const PUENTE = (() => {
       away: d.away || null
     };
   }
+  // Freno para no entrar en un bucle de recargas: como mucho 3 por versión cada hora
+  async function puedeRecargar() {
+    const ver = chrome.runtime.getManifest().version;
+    const { recargas } = await S.get('recargas');
+    const t = (recargas && recargas.ver === ver ? recargas.t : []).filter(x => Date.now() - x < 3600 * 1000);
+    if (t.length >= 3) return false;
+    await S.set({ recargas: { ver, t: t.concat(Date.now()) } });
+    return true;
+  }
   async function save(obj) {
     try { await S.set(obj); }
     catch (e) { throw new Error('No se ha podido guardar: ' + (e && e.message || e)); }
@@ -172,6 +181,6 @@ const PUENTE = (() => {
     return 0;
   }
 
-  return { REPO, INFORMES, MARK, END, NAME, DEF, get, save, clean, norm, newId, addMem, delMem, editMem, clearMem, setCfg,
+  return { puedeRecargar, REPO, INFORMES, MARK, END, NAME, DEF, get, save, clean, norm, newId, addMem, delMem, editMem, clearMem, setCfg,
     newChat, putChat, delChat, findChat, putProject, delProject, block, stripBlock, memLines, cmpVer };
 })();

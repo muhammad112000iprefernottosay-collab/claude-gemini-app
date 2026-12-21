@@ -30,7 +30,13 @@ def issues():
     try: return json.load(open(ISSUES, encoding='utf-8'))
     except Exception: return []
 
+def versiones():
+    leer = lambda f: open(os.path.join(AQUI, '..', f), encoding='utf-8').read()
+    m = json.loads(leer('extension/manifest.json'))['version']; v = json.loads(leer('version.json'))['version']
+    check(m == v and f"const CODIGO = '{m}';" in leer('extension/background.js'), 'same version in manifest.json, version.json and background.js (CODIGO)')
+
 async def main():
+    versiones()
     ud = tempfile.mkdtemp()
     async with async_playwright() as p:
         ctx = await p.chromium.launch_persistent_context(ud, executable_path='/usr/bin/google-chrome', headless=False,
