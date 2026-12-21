@@ -6,6 +6,8 @@ $Base   = Join-Path $env:LOCALAPPDATA 'ClaudeGemini'
 $ExtDir = Join-Path $Base 'extension'
 $Prof   = Join-Path $Base 'perfil'
 $Log    = Join-Path $Base 'registro.txt'
+$Marca  = Join-Path $Base 'extension-cargada.txt'   # carpetas de la extensión que usa Chrome
+$Vistas = Join-Path $Base 'instrucciones-vistas.txt'
 $Inicio = 'https://claude.ai/new'
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -61,7 +63,50 @@ function App-Abierta {
   } catch { return $false }
 }
 
-function Actualizar {
+# Busca en el perfil de la app las carpetas de la extensión que Chrome tiene cargadas,
+# estén donde estén (la carpeta de la app, Descargas, etc.)
+function Buscar-Extension {
+  $encontradas = New-Object System.Collections.Generic.List[string]
+  foreach ($f in @('Default\Secure Preferences', 'Default\Preferences')) {
+    $p = Join-Path $Prof $f
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    try { $t = [IO.File]::ReadAllText($p) } catch { continue }
+    foreach ($m in [regex]::Matches($t, '"path"\s*:\s*"((?:[^"\\]|\\.)*)"')) {
+      try { $ruta = [regex]::Unescape($m.Groups[1].Value) } catch { continue }
+      if (-not $ruta -or -not [IO.Path]::IsPathRooted($ruta)) { continue }
+      $man = Join-Path $ruta 'manifest.json'
+      if (-not (Test-Path -LiteralPath $man)) { continue }
+      try {
+        $nombre = [string]((Get-Content -LiteralPath $man -Raw -Encoding UTF8 | ConvertFrom-Json).name)
+        if ($nombre -eq 'Claude + Gemini' -and -not $encontradas.Contains($ruta)) { $encontradas.Add($ruta) }
+      } catch {}
+    }
+  }
+  return ,$encontradas.ToArray()
+}
+
+# Cambia el contenido de una carpeta por el de otra. Si algo falla, deja la de antes.
+function Reemplazar([string]$destino, [string]$origen) {
+  $destino = $destino.TrimEnd('\')
+  $padre = Split-Path -Parent $destino
+  $hoja  = Split-Path -Leaf $destino
+  $nueva = Join-Path $padre ($hoja + '.nueva')
+  $vieja = Join-Path $padre ($hoja + '.vieja')
+  if (Test-Path -LiteralPath $nueva) { Remove-Item -LiteralPath $nueva -Recurse -Force }
+  if (Test-Path -LiteralPath $vieja) { Remove-Item -LiteralPath $vieja -Recurse -Force }
+  Copy-Item -LiteralPath $origen -Destination $nueva -Recurse -Force
+  if (Test-Path -LiteralPath $destino) { Rename-Item -LiteralPath $destino -NewName ($hoja + '.vieja') }
+  try {
+    Rename-Item -LiteralPath $nueva -NewName $hoja
+  } catch {
+    if ((Test-Path -LiteralPath $vieja) -and -not (Test-Path -LiteralPath $destino)) { Rename-Item -LiteralPath $vieja -NewName $hoja }
+    throw
+  }
+  Get-ChildItem -LiteralPath $destino -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $vieja -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+function Actualizar([string[]]$carpetas) {
   if (App-Abierta) { Log 'La app ya está abierta: no se actualiza ahora.'; return }
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
@@ -77,8 +122,6 @@ function Actualizar {
   Log "Actualizando de $vl a $vr"
   $tmp = Join-Path $env:TEMP ('claude-gemini-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp -Force | Out-Null
-  $vieja = Join-Path $Base 'extension.vieja'
-  $nueva = Join-Path $Base 'extension.nueva'
   try {
     $zip = Join-Path $tmp 'app.zip'
     Invoke-WebRequest -Uri "https://codeload.github.com/$Repo/zip/refs/heads/main" -OutFile $zip -TimeoutSec 90 -UseBasicParsing
@@ -87,47 +130,64 @@ function Actualizar {
            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'extension\manifest.json') } |
            Select-Object -First 1
     if (-not $src) { throw 'La descarga no tiene la carpeta extension.' }
+    $srcExt = Join-Path $src.FullName 'extension'
 
-    if (Test-Path -LiteralPath $nueva) { Remove-Item -LiteralPath $nueva -Recurse -Force }
-    Copy-Item -LiteralPath (Join-Path $src.FullName 'extension') -Destination $nueva -Recurse -Force
-    if (Test-Path -LiteralPath $vieja) { Remove-Item -LiteralPath $vieja -Recurse -Force }
-    if (Test-Path -LiteralPath $ExtDir) { Rename-Item -LiteralPath $ExtDir -NewName 'extension.vieja' }
-    Rename-Item -LiteralPath $nueva -NewName 'extension'
+    # La copia de la app y cada carpeta que Chrome tenga cargada
+    $destinos = New-Object System.Collections.Generic.List[string]
+    $destinos.Add($ExtDir)
+    foreach ($c in $carpetas) { if ($c -and -not ($destinos -contains $c.TrimEnd('\'))) { $destinos.Add($c.TrimEnd('\')) } }
+    $fallos = 0
+    foreach ($d in $destinos) {
+      try { Reemplazar $d $srcExt; Log "Extensión actualizada en $d" }
+      catch { $fallos++; Log ("No se ha podido actualizar $d : " + $_.Exception.Message) }
+    }
 
     $srcApp = Join-Path $src.FullName 'app'
     if (Test-Path -LiteralPath $srcApp) {
       Get-ChildItem -LiteralPath $srcApp -File | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $Base 'app') -Force }
+      Get-ChildItem -LiteralPath (Join-Path $Base 'app') -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue
     }
-    Copy-Item -LiteralPath (Join-Path $src.FullName 'version.json') -Destination (Join-Path $Base 'version.json') -Force
-    Get-ChildItem -LiteralPath $ExtDir, (Join-Path $Base 'app') -Recurse -File -ErrorAction SilentlyContinue |
-      Unblock-File -ErrorAction SilentlyContinue
-    Remove-Item -LiteralPath $vieja -Recurse -Force -ErrorAction SilentlyContinue
-    Log "Actualizada a la versión $vr"
+    # Solo se marca la versión como instalada si todo ha ido bien; si no, se reintenta la próxima vez
+    if ($fallos -eq 0) {
+      Copy-Item -LiteralPath (Join-Path $src.FullName 'version.json') -Destination (Join-Path $Base 'version.json') -Force
+      Log "Actualizada a la versión $vr"
+    }
   } catch {
     Log ('Error al actualizar: ' + $_.Exception.Message)
-    if (-not (Test-Path -LiteralPath (Join-Path $ExtDir 'manifest.json')) -and (Test-Path -LiteralPath $vieja)) {
-      if (Test-Path -LiteralPath $ExtDir) { Remove-Item -LiteralPath $ExtDir -Recurse -Force -ErrorAction SilentlyContinue }
-      Rename-Item -LiteralPath $vieja -NewName 'extension'
-      Log 'Se ha recuperado la versión anterior.'
-    }
   } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   }
 }
 
-# ¿Está cargada la extensión en el perfil de la app?
-function Extension-Cargada {
-  $aguja = $ExtDir.Replace('\', '\\')
-  foreach ($f in @('Default\Secure Preferences', 'Default\Preferences')) {
-    $p = Join-Path $Prof $f
-    if (Test-Path -LiteralPath $p) {
-      try {
-        $t = [IO.File]::ReadAllText($p)
-        if ($t.IndexOf($aguja, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true }
-      } catch {}
+function Version-Extension([string]$carpeta) {
+  try { return [string]((Get-Content -LiteralPath (Join-Path $carpeta 'manifest.json') -Raw -Encoding UTF8 | ConvertFrom-Json).version) }
+  catch { return '' }
+}
+
+# Si Chrome usa otra carpeta (p. ej. Descargas) y está más atrasada que la de la app, la pone al día
+function Sincronizar([string[]]$carpetas) {
+  if (-not $carpetas -or (App-Abierta)) { return }
+  $va = Version-Extension $ExtDir
+  if (-not $va) { return }
+  foreach ($c in $carpetas) {
+    if (-not $c -or ($c.TrimEnd('\') -ieq $ExtDir.TrimEnd('\'))) { continue }
+    $vc = Version-Extension $c
+    if ($vc -and (Comparar $va $vc) -gt 0) {
+      try { Reemplazar $c $ExtDir; Log "Extensión puesta al día en $c ($vc -> $va)" }
+      catch { Log ("No se ha podido poner al día $c : " + $_.Exception.Message) }
     }
   }
-  return $false
+}
+
+function Leer-Marca {
+  if (-not (Test-Path -LiteralPath $Marca)) { return $null }
+  try { return ,@(Get-Content -LiteralPath $Marca -Encoding UTF8 | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'manifest.json')) }) }
+  catch { return ,@() }
+}
+
+function Abrir-App([string]$chrome, [string]$perfilArg) {
+  # Modo app: ventana propia, sin pestañas, sin barra de direcciones y sin barra de Chrome
+  Start-Process -FilePath $chrome -ArgumentList @($perfilArg, "--app=$Inicio", '--no-first-run', '--no-default-browser-check')
 }
 
 try {
@@ -138,34 +198,53 @@ try {
     Start-Process 'https://www.google.com/chrome/'
     exit
   }
+  $perfilArg = '--user-data-dir="' + $Prof + '"'
 
-  Actualizar
+  # ¿Dónde tiene Chrome cargada la extensión?
+  $carpetas = Buscar-Extension
+  $cargada = $carpetas.Count -gt 0
+  if ($cargada) {
+    try { Set-Content -LiteralPath $Marca -Value $carpetas -Encoding UTF8 } catch {}
+  } else {
+    $guardadas = Leer-Marca
+    if ($null -ne $guardadas) { $cargada = $true; $carpetas = $guardadas }
+  }
+
+  Actualizar $carpetas
+  Sincronizar $carpetas
 
   if (-not (Test-Path -LiteralPath (Join-Path $ExtDir 'manifest.json'))) {
     Aviso 'Falta una parte de la app. Vuelve a instalarla con Instalar.cmd.' 'Error'
     exit
   }
 
-  $perfilArg = '--user-data-dir="' + $Prof + '"'
+  if ($cargada) { Abrir-App $chrome $perfilArg; exit }
 
-  if (-not (Extension-Cargada)) {
-    Log 'Primera vez: hay que activar la extensión.'
-    try { Set-Clipboard -Value $ExtDir } catch {}
-    Aviso ("Primera vez (solo se hace una vez):`n`n" +
-      "1. Se abre una ventana de Chrome con la página de extensiones.`n" +
-      "2. Activa «Modo de desarrollador», arriba a la derecha.`n" +
-      "3. Pulsa «Cargar descomprimida».`n" +
-      "4. En la ventana para elegir carpeta, haz clic en la barra de arriba, pega con Ctrl+V (la ruta ya está copiada), pulsa Enter y luego «Seleccionar carpeta».`n" +
-      "5. En las otras pestañas, inicia sesión en Claude y en Gemini.`n" +
-      "6. Cierra esa ventana y vuelve a abrir la app desde su icono.`n`n" +
-      "Si la página de extensiones no aparece, escribe chrome://extensions en la barra de direcciones.`n" +
-      "La ruta que hay que pegar es:`n$ExtDir")
-    Start-Process -FilePath $chrome -ArgumentList @($perfilArg, '--no-first-run', '--no-default-browser-check',
-      'chrome://extensions', 'https://claude.ai/login', 'https://gemini.google.com/app')
-    exit
+  # No se encuentra la extensión. Si ya se enseñaron los pasos, se pregunta en vez de repetirlos.
+  if (Test-Path -LiteralPath $Vistas) {
+    $r = [System.Windows.Forms.MessageBox]::Show(
+      "¿Ya has activado la extensión en Chrome?`n`nSí: se abre la app y no se vuelve a preguntar.`nNo: se abre la página de extensiones para hacerlo.",
+      'Claude + Gemini', 'YesNo', 'Question')
+    if ($r -eq [System.Windows.Forms.DialogResult]::Yes) {
+      try { Set-Content -LiteralPath $Marca -Value '' -Encoding UTF8 } catch {}
+      Log 'El usuario confirma que la extensión está cargada.'
+      Abrir-App $chrome $perfilArg
+      exit
+    }
   }
 
-  Start-Process -FilePath $chrome -ArgumentList @($perfilArg, "--app=$Inicio", '--no-first-run', '--no-default-browser-check')
+  Log 'Primera vez: hay que activar la extensión.'
+  try { Set-Clipboard -Value $ExtDir } catch {}
+  try { Set-Content -LiteralPath $Vistas -Value (Get-Date).ToString('s') -Encoding UTF8 } catch {}
+  Aviso ("Primera vez (solo se hace una vez):`n`n" +
+    "1. Se abre una ventana de Chrome con la página de extensiones.`n" +
+    "2. Activa «Modo de desarrollador», arriba a la derecha.`n" +
+    "3. Pulsa «Cargar descomprimida».`n" +
+    "4. Elige la carpeta «extension». Puedes pegar esta ruta (ya está copiada) o usar la carpeta «extension» de donde descomprimiste el zip:`n$ExtDir`n" +
+    "5. En las otras pestañas, inicia sesión en Claude y en Gemini.`n" +
+    "6. Cierra esa ventana y vuelve a abrir la app desde su icono. Ya se abrirá como app, sin pestañas.")
+  Start-Process -FilePath $chrome -ArgumentList @($perfilArg, '--no-first-run', '--no-default-browser-check',
+    'chrome://extensions', 'https://claude.ai/login', 'https://gemini.google.com/app')
 } catch {
   Log ('Error: ' + $_.Exception.Message)
   Aviso ("No se ha podido abrir la app:`n" + $_.Exception.Message + "`n`nHay más detalles en $Log") 'Error'
