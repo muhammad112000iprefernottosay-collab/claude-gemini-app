@@ -213,3 +213,15 @@ async function ghSave(repo, token, remove) {
   flushReports();
   return { ok: true, private: !!j.private };
 }
+
+// Si la app ha cambiado los archivos de la extensión en el disco, Chrome sigue usando los viejos
+// hasta que se recarga. Aquí se compara la versión del disco con la que está en marcha y se recarga sola.
+async function selfReload() {
+  try {
+    const disk = await (await fetch(chrome.runtime.getURL('manifest.json'), { cache: 'no-store' })).json();
+    if (disk.version && disk.version !== chrome.runtime.getManifest().version) chrome.runtime.reload();
+  } catch (e) {}
+}
+selfReload();
+chrome.alarms.create('selfReload', { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener(a => { if (a.name === 'selfReload') selfReload(); });

@@ -1,1 +1,1 @@
-{"version": "2.1.1", "notas": "Ajustes: si la llave de GitHub falla, ahora se ve el motivo exacto."}
+{"version": "2.1.2", "notas": "La extensión se recarga sola cuando la app la actualiza."}
