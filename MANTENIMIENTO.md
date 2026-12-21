@@ -43,7 +43,9 @@ selectores y cambios de código.
 3. Agrupa por sitio y pieza. Ignora los que sean de versiones anteriores a la publicada si la
    publicada ya no tiene ese fallo (ciérralos con un comentario corto).
 4. **Posible regresión** (la versión más reciente rompió algo que funcionaba): vuelve atrás.
-   Saca `extension/` de la etiqueta de la versión anterior (`git checkout vX.Y.Z -- extension`),
+   Busca el commit de la versión anterior (`git log --format='%h %s' -- version.json`: cada
+   publicación es un commit cuyo mensaje empieza por `Version X.Y.Z`) y saca de él la extensión
+   (`git checkout <commit> -- extension`),
    pon un número de versión **nuevo y mayor** (el lanzador solo instala números mayores), pasa las
    pruebas y publica. Después intenta el arreglo bueno en la siguiente revisión.
 5. **Fallo o aviso**: mira en la estructura del informe cómo es ahora la pieza y añade la forma
@@ -56,7 +58,9 @@ selectores y cambios de código.
    en `FAILS: 0`. **Si falla algo, no publiques**: arregla y repite, o deja el aviso abierto.
    Mira también alguna captura de `/tmp/puente-capturas` para ver que la barra se ve bien.
 8. Sube la versión (último número +1) en `extension/manifest.json` y en `version.json`, con unas
-   `notas` cortas en español sencillo. Commit, etiqueta `vX.Y.Z`, y `git push origin main --tags`.
+   `notas` cortas en español sencillo. Commit con mensaje `Version X.Y.Z: <qué cambia>` y
+   `git push origin HEAD:main` (las etiquetas no se pueden subir desde las sesiones de Claude; por
+   eso cada versión se reconoce por el mensaje de su commit).
 9. Comenta en cada aviso qué se ha cambiado y en qué versión, y ciérralo.
 10. Mensaje final para el usuario (le llega como notificación): una o dos frases en español,
     sin tecnicismos. Por ejemplo: «Claude cambió el botón de enviar; ya está arreglado en la
