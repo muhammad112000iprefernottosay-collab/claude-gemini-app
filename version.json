@@ -1,4 +1,1 @@
-{
-  "version": "2.1.0",
-  "notas": "La app se revisa sola: si Claude o Gemini cambian algo y deja de encontrar una pieza, te avisa en ☰ y manda un informe (sin el texto de tus chats) para arreglarlo solo."
-}
+{"version": "2.1.1", "notas": "Ajustes: si la llave de GitHub falla, ahora se ve el motivo exacto."}

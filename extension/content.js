@@ -1051,7 +1051,7 @@
         const token = body.querySelector('#ghtok').value.trim();
         toast('Probando la llave…');
         const r = await chrome.runtime.sendMessage({ type: 'ghSave', repo, token });
-        toast(r && r.ok ? (r.private ? 'Llave guardada y funcionando.' : 'Funciona, pero ese repositorio es público: los avisos se verían. Mejor usa uno privado.') : 'No funciona: ' + (r && r.msg || 'error'), 8000);
+        toast(r && r.ok ? (r.private ? 'Llave guardada y funcionando.' : 'Funciona, pero ese repositorio es público: los avisos se verían. Mejor usa uno privado.') : 'No funciona: ' + (r && (r.msg || r.error) || 'la parte interna de la extensión no respondió; reinicia la app'), 8000);
         renderPanel();
       };
       const del = body.querySelector('#ghdel');
