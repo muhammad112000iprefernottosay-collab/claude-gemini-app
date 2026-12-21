@@ -1,4 +1,4 @@
 {
-  "version": "2.0.1",
-  "notas": "Ya no sale el aviso de primera vez cada vez que abres la app, se abre siempre como ventana propia sin pestañas, y las actualizaciones llegan también a la carpeta de la extensión que usa Chrome."
+  "version": "2.1.0",
+  "notas": "La app se revisa sola: si Claude o Gemini cambian algo y deja de encontrar una pieza, te avisa en ☰ y manda un informe (sin el texto de tus chats) para arreglarlo solo."
 }

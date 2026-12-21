@@ -1,0 +1,77 @@
+# Mantenimiento automático de Claude + Gemini
+
+Guía para la tarea programada (Claude) que revisa los avisos de la app y publica los arreglos.
+El dueño de la app habla español y no es programador: todo lo que se le diga, en español sencillo.
+
+## Cómo funciona la app
+
+- `extension/`: extensión de Chrome que corre dentro de claude.ai y gemini.google.com.
+  - `piezas.js`: **dónde se buscan las piezas de cada página** (caja de texto, botón de enviar,
+    mensajes...). Cada pieza tiene una lista de formas de buscarla, de la más exacta a la más
+    general. Casi todos los arreglos se hacen aquí.
+  - `content.js`: la barra, el paso de una IA a otra, la memoria compartida y la **revisión propia**.
+  - `background.js`: alarmas, comprobación de versiones y **envío de informes** a GitHub.
+- `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
+  y, si es mayor que la instalada, descarga el repositorio e instala la extensión nueva.
+- `version.json` y `extension/manifest.json` llevan **el mismo número de versión**.
+- `pruebas/`: réplicas de Claude y Gemini, un servidor local y la batería de pruebas.
+
+## De dónde llegan los avisos
+
+La extensión se revisa sola en cada página: comprueba que encuentra cada pieza y que las acciones
+dan el resultado esperado (que lo escrito llega a la caja, que el mensaje se envía en Gemini, que
+el adjunto aparece en Claude). Si algo falla o solo funciona con un plan B, crea un *issue* en el
+repositorio **privado** `muhammad112000iprefernottosay-collab/claude-gemini-informes`.
+
+Títulos: `[fallo]`, `[aviso]` (funciona con plan B), `[posible regresión]` (funcionaba con la
+versión anterior hasta hace menos de 48 h y falla con la nueva), `[manual]` (lo envió el usuario).
+Cada informe trae una tabla de piezas, un bloque JSON con los datos y la **estructura de la página**
+(etiquetas, clases, roles, `data-testid`; sin el texto de los chats).
+
+**Privacidad**: los informes no deben salir del repositorio privado. Nunca copies su contenido al
+repositorio público (ni a commits, ni a issues, ni a archivos). Al repositorio público solo van
+selectores y cambios de código.
+
+## Pasos de cada revisión
+
+1. Conecta los dos repositorios con `add_repo` (acceso `push` a los dos: en el de informes hay que
+   comentar y cerrar). Clona `claude-gemini-app` con `--depth 50`.
+2. Lee los avisos abiertos:
+   `gh api 'repos/muhammad112000iprefernottosay-collab/claude-gemini-informes/issues?state=open&per_page=50'`
+   (usa la API REST; GraphQL no está disponible). Si no hay ninguno, termina sin tocar nada y sin
+   avisar al usuario.
+3. Agrupa por sitio y pieza. Ignora los que sean de versiones anteriores a la publicada si la
+   publicada ya no tiene ese fallo (ciérralos con un comentario corto).
+4. **Posible regresión** (la versión más reciente rompió algo que funcionaba): vuelve atrás.
+   Saca `extension/` de la etiqueta de la versión anterior (`git checkout vX.Y.Z -- extension`),
+   pon un número de versión **nuevo y mayor** (el lanzador solo instala números mayores), pasa las
+   pruebas y publica. Después intenta el arreglo bueno en la siguiente revisión.
+5. **Fallo o aviso**: mira en la estructura del informe cómo es ahora la pieza y añade la forma
+   nueva **al principio** de su lista en `piezas.js`, sin borrar las antiguas (quedan como plan B).
+   Para los `[aviso]` la forma nueva suele ser la que el plan B ya encontró (columna «Forma usada»):
+   conviértela en una forma exacta.
+6. Actualiza las réplicas (`pruebas/replicas/*.html`) para que se parezcan a la página nueva en esa
+   pieza, y si hace falta añade una variante en `pruebas/servidor.py`.
+7. Pasa las pruebas: `python3 -I pruebas/probar.py` desde la raíz del repositorio. Tiene que acabar
+   en `FAILS: 0`. **Si falla algo, no publiques**: arregla y repite, o deja el aviso abierto.
+   Mira también alguna captura de `/tmp/puente-capturas` para ver que la barra se ve bien.
+8. Sube la versión (último número +1) en `extension/manifest.json` y en `version.json`, con unas
+   `notas` cortas en español sencillo. Commit, etiqueta `vX.Y.Z`, y `git push origin main --tags`.
+9. Comenta en cada aviso qué se ha cambiado y en qué versión, y ciérralo.
+10. Mensaje final para el usuario (le llega como notificación): una o dos frases en español,
+    sin tecnicismos. Por ejemplo: «Claude cambió el botón de enviar; ya está arreglado en la
+    versión 2.1.1 y se instalará solo la próxima vez que abras la app».
+
+## Cuándo no publicar y pedir ayuda
+
+- Si con la estructura del informe no está claro qué ha cambiado, o el arreglo no pasa las pruebas:
+  no publiques. Deja un comentario en el aviso con la etiqueta de texto `necesita-captura` y, en el
+  mensaje final, pide al usuario **una captura concreta** (qué pantalla y qué menú abierto).
+  Si ese aviso ya tenía `necesita-captura`, no vuelvas a pedirla: recuérdalo solo una vez por semana.
+- Como mucho **una versión nueva por revisión**.
+- Solo se tocan `extension/`, `pruebas/`, `version.json` y este archivo. **Nunca** `app/` (lanzador
+  e instalador de Windows) ni `Instalar.cmd`: un fallo ahí deja al usuario sin poder abrir la app;
+  esos cambios se hablan con él.
+- Nunca añadas nada que envíe mensajes por su cuenta en Claude: sus condiciones no permiten el uso
+  automatizado. En Claude la extensión solo escribe y adjunta; el envío lo hace el usuario.
+- Nunca pongas llaves, contraseñas ni datos del usuario en el repositorio.

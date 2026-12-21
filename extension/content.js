@@ -15,15 +15,14 @@
   const ORIGIN = { claude: 'https://claude.ai', gemini: 'https://gemini.google.com' };
   const HOME = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
   const VER = chrome.runtime.getManifest().version;
-  const SEL = SITE === 'claude'
-    ? { user: '[data-testid="user-message"]', ai: '.font-claude-response, .font-claude-message',
-        composer: ['div.ProseMirror[contenteditable="true"]', 'fieldset [contenteditable="true"]', '[contenteditable="true"][role="textbox"]', 'textarea'],
-        send: 'button[aria-label*="Send message" i], button[aria-label*="Enviar mensaje" i], button[aria-label="Send" i], button[aria-label="Enviar" i], button[data-testid="send-button"]' }
-    : { user: 'user-query', ai: 'model-response',
-        composer: ['rich-textarea [contenteditable="true"]', '.ql-editor[contenteditable="true"]', '[contenteditable="true"][role="textbox"]', 'textarea'],
-        send: 'button.send-button, button[aria-label*="Send message" i], button[aria-label*="Enviar mensaje" i], button[aria-label="Send" i], button[aria-label="Enviar" i]' };
-  const STOP = 'button[aria-label*="Stop" i], button[aria-label*="Detener" i], button[data-testid="stop-button"]';
-  const MSG_SCOPE = SEL.user + ', ' + SEL.ai + (SITE === 'gemini' ? ', message-content, model-thoughts' : '');
+  // Las piezas de la página se buscan en piezas.js, de varias formas cada una.
+  // SEL da el selector que funciona ahora mismo para cada pieza.
+  const SEL = {
+    get user() { return PIEZAS.css('user'); },
+    get ai() { return PIEZAS.css('ai'); },
+    get send() { return PIEZAS.css('send'); }
+  };
+  const msgScope = () => SEL.user + ', ' + SEL.ai + (SITE === 'gemini' ? ', message-content, model-thoughts' : '');
   const LIMIT_RE = SITE === 'claude'
     ? /(\d+\s*-?\s*hour limit reached|reached your (weekly |usage |message |session )?limit|usage limit reached|out of (free )?messages|message limit until|límite de \d+\s*horas|límite semanal|límite de (uso|mensajes)|has alcanzado (tu|el) límite|has llegado al límite)/i
     : /(reached your ([\w.\- ]{0,30})?limit|limit reached|has alcanzado (tu|el) límite|has llegado al (tu |el )?límite|límite de uso|usage limit)/i;
@@ -62,6 +61,11 @@
     .ib{border:0;background:none;width:28px;height:28px;border-radius:50%;font-size:14px;color:var(--mut);position:relative;display:grid;place-items:center;padding:0}
     .ib:hover{background:var(--soft);color:var(--ink)}
     .ib .dot{position:absolute;top:4px;right:4px;width:7px;height:7px;border-radius:50%;background:#e0453b}
+    .ib .dot.warn{background:#e8a317;top:auto;bottom:4px}
+    .hl{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:5px 2px;border-bottom:1px solid var(--line)}
+    .hl:last-child{border-bottom:0}
+    .hl b{width:18px;flex:none;text-align:center}
+    .hl small{display:block;color:var(--mut);font-size:11.5px;overflow-wrap:anywhere}
     .mode{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--mut)}
     .mode.auto{color:#1f8a4c;border-color:#1f8a4c55}
     .mini{position:fixed;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--bg);box-shadow:0 4px 14px #0003;display:flex;align-items:center;justify-content:center;gap:3px;padding:0}
@@ -123,7 +127,7 @@
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
       <button class="mode" id="mode" title="Cambiar entre automático y manual"></button>
-      <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span></button>
+      <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
       <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
     </div>
     <button class="mini" id="mini" hidden title="Mostrar la barra" aria-label="Mostrar la barra"><i style="background:var(--c)"></i><i style="background:var(--g)"></i></button>
@@ -167,8 +171,8 @@
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
   function findComposer() {
-    for (const s of SEL.composer) for (const el of document.querySelectorAll(s)) if (visible(el) && !host.contains(el)) return el;
-    return null;
+    const el = PIEZAS.one('composer');
+    return el && visible(el) && !host.contains(el) ? el : null;
   }
   async function waitComposer(ms) {
     const end = Date.now() + ms;
@@ -211,11 +215,11 @@
     }
     return false;
   }
-  const generating = () => [...document.querySelectorAll(STOP)].some(b => visible(b) && !host.contains(b));
+  const generating = () => !!PIEZAS.one('stop');
   function sendButton() {
     const ed = findComposer();
-    const scope = ed ? (ed.closest('form, fieldset, .input-area-container, input-area-v2, .text-input-field') || document) : document;
-    return [...scope.querySelectorAll(SEL.send)].find(visible) || [...document.querySelectorAll(SEL.send)].find(visible) || null;
+    const scope = ed ? ed.closest('form, fieldset, .input-area-container, input-area-v2, .text-input-field') : null;
+    return (scope && PIEZAS.one('send', scope)) || PIEZAS.one('send');
   }
   let sending = false;
   // Solo se usa en Gemini (sus condiciones no lo prohíben); en Claude envías tú.
@@ -244,7 +248,7 @@
     const base = count();
     const seen = () => count() > base;
     const ed = findComposer();
-    const inputs = [...document.querySelectorAll('input[type="file"]')].filter(i => !host.contains(i));
+    const inputs = PIEZAS.all('fileInput');
     let inp = null;
     if (ed) { let p = ed.parentElement; for (let k = 0; k < 8 && p && !inp; k++, p = p.parentElement) inp = p.querySelector('input[type="file"]'); }
     inp = inp || inputs[0];
@@ -449,9 +453,14 @@
     await sleep(700);
     if (pd.mode === 'send') {
       const ok = await insertText(ed, full, true);
+      funcCheck('insertar', ok);
       if (!ok) { copyBanner(full, pd.from); return true; }
       await sleep(300);
+      const before = PIEZAS.all('user').length;
       await sendGemini();
+      const sent = await verifySent(before);
+      funcCheck('enviar', sent, PIEZAS.strategy('send', PIEZAS.via.send));
+      if (!sent) { copyBanner(full, pd.from); return true; }
       toast(`Seguimos en ${NAME[SITE]} con la conversación de ${NAME[pd.from]}.`, 6000);
       await setAwaitLink(pd.chatId);
       for (let i = 0; i < 40 && !convPath(); i++) await sleep(500);
@@ -463,6 +472,7 @@
       await setAwaitLink(pd.chatId);
     } else {
       const ok = await attachFile(pd.text, `puente-desde-${pd.from}.txt`);
+      funcCheck('adjuntar', ok);
       if (!ok) await insertText(ed, pd.text + '\n\n');
       if (pd.question) await insertText(ed, pd.question);
       toast(pd.question
@@ -477,9 +487,14 @@
   async function deliverPrepend(ed, txt) {
     const pre = prepend; prepend = null; hideChip();
     const ok = await insertText(ed, pre.text + '\n\n' + txt, true);
+    funcCheck('insertar', ok);
     if (!ok) { prepend = pre; showChip('No he podido añadir el contexto. Vuelve a intentarlo.'); return; }
     await sleep(200);
+    const before = PIEZAS.all('user').length;
     await sendGemini();
+    const sent = await verifySent(before);
+    funcCheck('enviar', sent, PIEZAS.strategy('send', PIEZAS.via.send));
+    if (!sent) showChip('No he podido enviar el mensaje. Está escrito en la caja: envíalo tú con Enter.');
     if (pre.chatId) await setAwaitLink(pre.chatId);
   }
   async function interceptSend(e) {
@@ -506,8 +521,8 @@
   }, true);
   document.addEventListener('click', e => {
     if (sending || host.contains(e.target)) return;
-    const b = e.target.closest && e.target.closest(SEL.send);
-    if (b) interceptSend(e);
+    const b = e.target.closest && e.target.closest('button, [role="button"]');
+    if (b && PIEZAS.is('send', b)) interceptSend(e);
   }, true);
 
   /* =================== Contexto compartido en chats nuevos =================== */
@@ -530,6 +545,7 @@
     if (!ed || location.href !== key || !isHome()) return;
     await sleep(600);
     const ok = await attachFile(text, 'puente-contexto.txt');
+    funcCheck('adjuntar', ok);
     if (!ok) toast('No he podido adjuntar la memoria compartida. Puedes ponerla desde el menú ☰.');
   }
 
@@ -539,7 +555,7 @@
   async function capture() {
     if (!alive() || !D || !D.cfg.capture) return;
     const found = [];
-    for (const a of [...document.querySelectorAll(SEL.ai)].slice(-6)) {
+    for (const a of PIEZAS.all('ai').slice(-6)) {
       for (const m of (a.innerText || '').matchAll(/^\s*\**\s*Recordar\s*\**\s*:\s*\**\s*(.+?)\s*\**\s*$/gim)) found.push(m[1]);
     }
     if (!found.length) return;
@@ -606,7 +622,7 @@
     return d.getTime();
   }
   const IGNORE = ', [contenteditable="true"], textarea, nav, aside, header, a, h1, h2, [role="navigation"], [role="menu"], [role="listbox"], [role="tooltip"], [role="button"], bard-sidenav, side-navigation-v2, conversations-list, mat-sidenav, .puente-ctx';
-  const inMessage = el => !!el.closest(MSG_SCOPE + IGNORE);
+  const inMessage = el => !!el.closest(msgScope() + IGNORE);
   function blockOf(el) {
     let b = el;
     while (b && b !== document.body && b.parentElement && (b.innerText || '').length < 40) b = b.parentElement;
@@ -691,6 +707,128 @@
     return true;
   }
 
+
+  /* =================== Revisión propia: ¿sigue encontrando todo? =================== */
+  // Comprueba que encuentra las piezas de la página que usa y que sus acciones dan el resultado
+  // esperado. Si algo falla, avisa en la barra y manda un informe (sin el texto de tus chats)
+  // para arreglarlo. Ver MANTENIMIENTO.md en el repositorio.
+  const PIEZA_NOMBRE = {
+    composer: 'caja de texto', send: 'botón de enviar', user: 'tus mensajes', ai: 'respuestas',
+    fileInput: 'entrada para adjuntar', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'adjuntar en Claude'
+  };
+  let salud = null;          // última revisión de este sitio
+  let saludBusy = false;
+  const estado = name => { const el = PIEZAS.one(name); const v = PIEZAS.via[name]; return { st: el ? (v > 0 ? 'aviso' : 'ok') : 'fallo', como: PIEZAS.strategy(name, v) }; };
+  function loggedOut() {
+    if (SITE === 'claude') return /^\/(login|signup|logout|magic-link)/.test(path()) || (!findComposer() && !!document.querySelector('input[type="email"]'));
+    return !findComposer() && [...document.querySelectorAll('a, button')].some(b => /^(sign in|iniciar sesión|acceder)$/i.test((b.innerText || '').trim()));
+  }
+  const pageKind = () => convPath() ? 'chat' : isHome() ? 'inicio' : 'otra';
+
+  async function loadSalud() {
+    try { const { salud: all = {} } = await chrome.storage.local.get('salud'); salud = all[SITE] || null; } catch (e) {}
+  }
+  async function storeSalud(patch, kind) {
+    if (!alive()) return null;
+    const { salud: all = {}, saludOk = {} } = await chrome.storage.local.get(['salud', 'saludOk']);
+    const cur = all[SITE] && all[SITE].ver === VER ? all[SITE] : { ver: VER, checks: {} };
+    cur.checks = { ...cur.checks, ...patch };
+    cur.t = Date.now(); if (kind) cur.kind = kind;
+    all[SITE] = cur;
+    const ok = saludOk[SITE] || {};
+    for (const [k, v] of Object.entries(patch)) if (v.st === 'ok') ok[k] = { ver: VER, t: Date.now() };
+    saludOk[SITE] = ok;
+    await chrome.storage.local.set({ salud: all, saludOk });
+    salud = cur;
+    renderBar();
+    return cur;
+  }
+  // Revisión al abrir cada página. Si algo falla se vuelve a mirar 10 s después antes de avisar,
+  // por si la página aún estaba cargando.
+  async function runHealth(now) {
+    if (!alive() || saludBusy || loggedOut()) return;
+    const kind = pageKind();
+    if (kind === 'otra') return;
+    saludBusy = true;
+    try {
+      const res = { composer: estado('composer') };
+      if (kind === 'chat' && !generating()) {
+        for (const k of ['user', 'ai']) { const n = PIEZAS.all(k).length; res[k] = { st: n ? (PIEZAS.via[k] > 0 ? 'aviso' : 'ok') : 'fallo', como: PIEZAS.strategy(k, PIEZAS.via[k]) }; }
+      }
+      if (SITE === 'claude' && findComposer()) {
+        // La entrada de archivos está oculta a propósito: basta con que exista
+        const n = PIEZAS.all('fileInput').length;
+        res.fileInput = { st: n ? (PIEZAS.via.fileInput > 0 ? 'aviso' : 'ok') : 'aviso', como: PIEZAS.strategy('fileInput', PIEZAS.via.fileInput) };
+      }
+      const bad = Object.values(res).some(v => v.st === 'fallo');
+      if (bad && !now) { setTimeout(() => runHealth(true), 10000); return; }
+      await storeSalud(res, kind);
+      if (bad || Object.values(res).some(v => v.st === 'aviso')) sendReport(false);
+    } catch (e) {} finally { saludBusy = false; }
+  }
+  // Resultado de una acción (escribir, enviar, adjuntar)
+  async function funcCheck(name, ok, como) {
+    try {
+      await storeSalud({ [name]: { st: ok ? 'ok' : 'fallo', como: como || '' } });
+      if (!ok) sendReport(false);
+    } catch (e) {}
+  }
+  // ¿Se ha enviado de verdad? (la caja se vacía o aparece tu mensaje)
+  async function verifySent(before) {
+    for (let i = 0; i < 20; i++) {
+      await sleep(400);
+      if (PIEZAS.all('user').length > before || !composerText(findComposer())) return true;
+    }
+    return false;
+  }
+  // Mientras escribes se mira, sin hacer nada, si se encuentra el botón de enviar
+  let sendSeen = '';
+  document.addEventListener('input', e => {
+    const ed = findComposer();
+    if (!ed || !(e.target === ed || ed.contains(e.target))) return;
+    clearTimeout(sendSeen.t);
+    sendSeen = { t: setTimeout(() => {
+      if (!composerText(findComposer())) return;
+      const r = estado('send');
+      const prev = salud && salud.checks && salud.checks.send;
+      if (!prev || prev.st !== r.st || salud.ver !== VER) { storeSalud({ send: r }); if (r.st !== 'ok') sendReport(false); }
+    }, 900) };
+  }, true);
+
+  // Informe: lo arma la extensión y lo manda la parte de fondo (que tiene la llave de GitHub)
+  async function buildReport(tipoForzado) {
+    const { salud: all = {}, saludOk = {} } = await chrome.storage.local.get(['salud', 'saludOk']);
+    const s = all[SITE]; if (!s) return null;
+    const checks = s.checks || {};
+    const bad = Object.keys(checks).filter(k => checks[k].st === 'fallo');
+    const warn = Object.keys(checks).filter(k => checks[k].st === 'aviso');
+    const okHist = saludOk[SITE] || {};
+    const regres = bad.some(k => okHist[k] && okHist[k].ver !== VER && Date.now() - okHist[k].t < 48 * 3600 * 1000);
+    const tipo = tipoForzado || (bad.length ? (regres ? 'posible regresión' : 'fallo') : warn.length ? 'aviso' : 'todo bien');
+    return {
+      sig: [SITE, VER, tipo, bad.sort().join(','), warn.sort().join(',')].join('|'),
+      site: SITE, ver: VER, tipo, kind: s.kind || pageKind(), path: PIEZAS.pathPattern(path()),
+      checks, okHist, nombres: PIEZA_NOMBRE, bad, warn,
+      chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight,
+      lang: document.documentElement.lang || '', t: Date.now(), snapshot: PIEZAS.snapshot()
+    };
+  }
+  async function sendReport(manual) {
+    if (!alive()) return null;
+    try {
+      const payload = await buildReport(manual ? 'manual' : null);
+      if (!payload || (!manual && !payload.bad.length && !payload.warn.length)) return null;
+      const r = await chrome.runtime.sendMessage({ type: 'report', payload, force: !!manual });
+      if (!manual && r && !r.skipped && payload.bad.length) {
+        const que = payload.bad.map(k => PIEZA_NOMBRE[k] || k).join(', ');
+        toast(r.posted
+          ? `Algo ha cambiado en ${NAME[SITE]} (${que}). Ya he enviado el aviso para arreglarlo.`
+          : `Algo ha cambiado en ${NAME[SITE]} (${que}). En ☰ → Ajustes → Estado puedes copiar el diagnóstico.`, 9000);
+      }
+      return r;
+    } catch (e) { return null; }
+  }
+
   /* =================== Barra superior =================== */
   function renderBar() {
     if (!D) return;
@@ -711,6 +849,10 @@
     $('carry').hidden = !convPath();
     const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0;
     $('dot').hidden = !upd;
+    const hc = salud && salud.ver === VER ? Object.values(salud.checks || {}) : [];
+    const hbad = hc.some(v => v.st === 'fallo');
+    $('wdot').hidden = !hbad;
+    $('menu').title = hbad ? 'Algo no funciona bien: mira ☰ → Ajustes → Estado' : 'Memoria, chats, proyectos y ajustes';
     if (D.cfg.barPos && !min) {
       const bar = $('bar');
       bar.classList.add('moved');
@@ -860,7 +1002,25 @@
       body.querySelector('#instrcopy').onclick = async () => { try { await navigator.clipboard.writeText(body.querySelector('#instr').value); toast('Copiadas'); } catch (e) { toast('No se han podido copiar'); } };
     } else {
       const c = D.cfg;
-      body.innerHTML = upd + `<div class="sh">Cuando se acaba el uso</div>
+      await loadSalud();
+      const { gh = {} } = await chrome.storage.local.get('gh');
+      const icon = { ok: '✓', aviso: '~', fallo: '✗' };
+      const hrows = salud && salud.ver === VER && Object.keys(salud.checks || {}).length
+        ? Object.entries(salud.checks).map(([k, v]) => `<div class="hl"><b style="color:${v.st === 'ok' ? '#1f8a4c' : v.st === 'aviso' ? '#b7791f' : '#d23f31'}">${icon[v.st] || '?'}</b><span>${esc(PIEZA_NOMBRE[k] || k)}${v.st === 'aviso' ? '<small>Funciona con el plan B: ' + esc(v.como) + '</small>' : v.st === 'fallo' ? '<small>No funciona. ' + (gh.token && gh.status === 'ok' ? 'Ya se ha avisado para arreglarlo.' : 'Copia el diagnóstico o activa los avisos automáticos.') + '</small>' : ''}</span></div>`).join('')
+        : '<p class="empty">Aún no se ha revisado esta página.</p>';
+      const ghState = !gh.token ? 'Desactivados: falta la llave de GitHub.'
+        : gh.status === 'ok' ? 'Activados.' + (gh.lastUrl ? ' Último aviso enviado: ' + esc(new Date(gh.lastAt).toLocaleString('es-ES')) + '.' : '')
+        : gh.status === 'error' ? 'La llave no funciona (' + esc(gh.msg || gh.code) + '). Crea una nueva y pégala aquí.' : 'Sin probar.';
+      body.innerHTML = upd + `<div class="sh">Estado en ${NAME[SITE]}<span style="font-weight:400">${salud && salud.t ? esc(new Date(salud.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })) : ''}</span></div>
+        <div>${hrows}</div>
+        <div class="btns" style="margin-top:8px"><button class="sec" id="hrun">Revisar ahora</button><button class="sec" id="hsend">Enviar informe</button><button class="sec" id="hcopy">Copiar diagnóstico</button></div>
+        <div class="sh">Avisos automáticos a GitHub</div>
+        <div class="note" style="margin-top:0">${ghState}</div>
+        <div class="row"><input id="ghrepo" value="${esc(gh.repo || PUENTE.INFORMES)}" placeholder="usuario/repositorio" spellcheck="false"></div>
+        <div class="row"><input id="ghtok" type="password" placeholder="${gh.token ? 'Llave guardada (pega otra para cambiarla)' : 'Pega aquí la llave (github_pat_…)'}" autocomplete="off" spellcheck="false"></div>
+        <div class="row"><button class="pri" id="ghsave">Guardar y probar</button>${gh.token ? '<button class="sec" id="ghdel">Quitar llave</button>' : ''}</div>
+        <p class="note">La llave solo sirve para crear avisos en ese repositorio privado. Los avisos llevan la estructura de la página (botones, etiquetas), nunca el texto de tus chats.</p>
+        <div class="sh">Cuando se acaba el uso</div>
         <label class="tg"><input type="radio" name="mode" value="auto" ${c.mode === 'auto' ? 'checked' : ''}><span><b>Automático.</b> Pasa sola a la otra IA con la conversación, tras una cuenta atrás de <input id="cd" type="number" min="1" max="60" value="${esc(c.countdown)}" style="width:52px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink)"> s.</span></label>
         <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
         <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Volver sola a Claude cuando se renueve su uso (en automático)</span></label>
@@ -872,6 +1032,30 @@
         <div class="sh">Versión</div>
         <div class="note" style="margin-top:0">Versión ${esc(VER)}. ${D.update && D.update.checked ? 'Última comprobación: ' + esc(new Date(D.update.checked).toLocaleString('es-ES')) + '.' : ''}</div>
         <button class="sec full" id="chk">Buscar actualizaciones</button>`;
+      body.querySelector('#hrun').onclick = async () => { toast('Revisando…'); await runHealth(true); renderPanel(); toast('Revisión hecha'); };
+      body.querySelector('#hsend').onclick = async () => {
+        await runHealth(true);
+        const r = await sendReport(true);
+        toast(r && r.posted ? 'Informe enviado' : r && r.error ? 'No se ha podido enviar: ' + r.error : 'Guardado. Activa los avisos automáticos o copia el diagnóstico.', 6000);
+        renderPanel();
+      };
+      body.querySelector('#hcopy').onclick = async () => {
+        await runHealth(true);
+        const p = await buildReport('manual');
+        const r = p && await chrome.runtime.sendMessage({ type: 'formatReport', payload: p });
+        try { await navigator.clipboard.writeText(r.title + '\n\n' + r.body); toast('Diagnóstico copiado: pégalo en el chat con Claude.', 6000); }
+        catch (e) { toast('No se ha podido copiar'); }
+      };
+      body.querySelector('#ghsave').onclick = async () => {
+        const repo = body.querySelector('#ghrepo').value.trim();
+        const token = body.querySelector('#ghtok').value.trim();
+        toast('Probando la llave…');
+        const r = await chrome.runtime.sendMessage({ type: 'ghSave', repo, token });
+        toast(r && r.ok ? (r.private ? 'Llave guardada y funcionando.' : 'Funciona, pero ese repositorio es público: los avisos se verían. Mejor usa uno privado.') : 'No funciona: ' + (r && r.msg || 'error'), 8000);
+        renderPanel();
+      };
+      const del = body.querySelector('#ghdel');
+      if (del) del.onclick = async () => { await chrome.runtime.sendMessage({ type: 'ghSave', repo: body.querySelector('#ghrepo').value.trim(), token: '', remove: true }); toast('Llave quitada'); renderPanel(); };
       body.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => PUENTE.setCfg({ mode: r.value }));
       body.querySelector('#cd').onchange = e => PUENTE.setCfg({ countdown: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 5)) });
       ['back', 'ctx', 'capture'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
@@ -963,7 +1147,9 @@
     const got = await processPending();
     if (!got) maybeContext();
     scheduleCapture(); scheduleLog(); paintBadges(); renderBar();
+    clearTimeout(healthT); healthT = setTimeout(() => runHealth(false), 8000);
   }
+  let healthT = 0;
   async function versionNotes() {
     const c = D.cfg;
     if (c.lastVer && PUENTE.cmpVer(VER, c.lastVer) > 0) toast(`App actualizada a la versión ${VER}.`, 6000);
@@ -981,6 +1167,7 @@
     scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks();
   });
   (async () => {
+    await loadSalud();
     await refresh();
     await waitComposer(20000);
     renderBar();

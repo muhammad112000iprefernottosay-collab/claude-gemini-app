@@ -41,15 +41,24 @@ Cada vez que abres la app, mira en GitHub si hay una versión nueva. Si la hay,
 la descarga y la instala sola antes de abrirse. Si la app ya estaba abierta,
 se instala la próxima vez que la abras (en el menú ☰ verás el aviso).
 
-Mientras las subas a mano (es temporal), así se sube una versión nueva:
-1. Descomprime el zip nuevo que te pase Claude.
-2. Entra en https://github.com/muhammad112000iprefernottosay-collab/claude-gemini-app
-3. Pulsa "Add file" -> "Upload files".
-4. Abre la carpeta descomprimida, selecciona TODO lo que hay dentro (Ctrl+A)
-   y arrástralo a la página de GitHub. Tienen que quedar version.json,
-   Instalar.cmd, LEEME.txt y las carpetas app y extension en la raíz del
-   repositorio (no dentro de otra carpeta).
-5. Pulsa "Commit changes".
+Las versiones nuevas las sube Claude directamente a GitHub; no tienes que
+subir nada.
+
+
+SI CLAUDE O GEMINI CAMBIAN SU DISEÑO
+-----------------------------------
+La app se revisa sola en cada página: comprueba que encuentra la caja de
+texto, el botón de enviar y los mensajes, y que lo que hace funciona.
+- Si algo falla, sale un punto naranja en ☰. En ☰ -> Ajustes -> Estado ves qué
+  pieza es.
+- Con los avisos automáticos activados (☰ -> Ajustes -> Avisos automáticos a
+  GitHub), la app manda un informe a tu repositorio privado
+  claude-gemini-informes. El informe lleva la estructura de la página (botones
+  y etiquetas), nunca el texto de tus chats.
+- Una tarea diaria de Claude lee esos informes, arregla la app, la prueba y
+  publica la versión nueva, que se instala sola al abrir la app.
+- Sin avisos automáticos: ☰ -> Ajustes -> Copiar diagnóstico, y pégalo en el
+  chat con Claude.
 
 
 DESINSTALAR

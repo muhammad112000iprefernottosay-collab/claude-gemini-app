@@ -4,6 +4,7 @@
 const PUENTE = (() => {
   const S = chrome.storage.local;
   const REPO = 'muhammad112000iprefernottosay-collab/claude-gemini-app';
+  const INFORMES = 'muhammad112000iprefernottosay-collab/claude-gemini-informes';
   const MARK = '⟦Puente⟧';
   const END = '⟦/Puente⟧';
   const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
@@ -171,6 +172,6 @@ const PUENTE = (() => {
     return 0;
   }
 
-  return { REPO, MARK, END, NAME, DEF, get, save, clean, norm, newId, addMem, delMem, editMem, clearMem, setCfg,
+  return { REPO, INFORMES, MARK, END, NAME, DEF, get, save, clean, norm, newId, addMem, delMem, editMem, clearMem, setCfg,
     newChat, putChat, delChat, findChat, putProject, delProject, block, stripBlock, memLines, cmpVer };
 })();

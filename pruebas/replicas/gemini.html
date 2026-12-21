@@ -1,0 +1,33 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Google Gemini</title>
+<style>body{font-family:sans-serif;margin:0;display:flex}side-navigation-v2{display:flex;flex-direction:column;width:230px;background:#f0f4f9;padding:10px;gap:6px;min-height:100vh}side-navigation-v2 a{display:flex;color:#333}main{flex:1}infinite-scroller{display:block;padding:20px;min-height:60vh}user-query,model-response{display:block;margin:10px 0}.input-area-container{margin:12px;border:1px solid #ccc;border-radius:20px;padding:10px;display:flex}rich-textarea{display:block;flex:1}.ql-editor{min-height:40px;outline:none;white-space:pre-wrap}</style></head>
+<body><side-navigation-v2><div role="button">You've reached your limit chat title</div>
+<a href="/app/xyz"><span class="conversation-title">Rutas Madrid</span></a>
+<a href="/app/g123"><span class="conversation-title">Chat g123</span></a>
+<a href="/app/g124"><span class="conversation-title">Chat g124</span></a>
+<a href="/app/g125"><span class="conversation-title">Chat g125</span></a></side-navigation-v2>
+<main><infinite-scroller class="chat-history" id="h"></infinite-scroller>
+<div class="input-area-container"><rich-textarea><div class="ql-editor" contenteditable="true" role="textbox"></div></rich-textarea><button class="send-button" aria-label="Send message">➤</button></div></main>
+<script>
+const canned={'/app/xyz':[['u','¿Qué ruta de montaña me recomiendas cerca de Madrid?'],['a','La Pedriza es ideal para empezar.\nRecordar: Vive cerca de Madrid']]};
+const P=()=>location.pathname;
+const load=()=>JSON.parse(localStorage.getItem('conv:'+P())||'null')||canned[P()]||[];
+const save=c=>localStorage.setItem('conv:'+P(),JSON.stringify(c));
+function draw(){
+  document.getElementById('h').innerHTML=load().map(([r,t])=>r==='u'
+    ?`<user-query><div class="query-text">${t.split('\n').map(x=>'<p class="query-text-line">'+x.replace(/</g,'&lt;')+'</p>').join('')}</div></user-query>`
+    :`<model-response><model-thoughts>Pensando...</model-thoughts><message-content><div class="markdown">${t.split('\n').map(x=>'<p>'+x+'</p>').join('')}</div></message-content></model-response>`).join('');
+}
+draw();
+addEventListener('popstate',draw);
+const ed=document.querySelector('.ql-editor');
+ed.addEventListener('paste',e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'));});
+function send(){
+  const t=ed.innerText.replace(/\n$/,'').trim(); if(!t) return;
+  const sent=JSON.parse(localStorage.getItem('gemSent')||'[]'); sent.push(t); localStorage.setItem('gemSent',JSON.stringify(sent));
+  if(!/^\/app\/./.test(P())){const n=+(localStorage.getItem('gemN')||'123'); localStorage.setItem('gemN',String(n+1)); history.pushState({},'','/app/g'+n);}
+  const c=load(); c.push(['u',t]); save(c); ed.innerText=''; draw();
+  setTimeout(()=>{const c=load(); c.push(['a','Respuesta de Gemini de prueba.']); save(c); draw();},300);
+}
+ed.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
+document.querySelector('.send-button').onclick=send;
+</script></body></html>

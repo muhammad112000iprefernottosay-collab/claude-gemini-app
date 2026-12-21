@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claude + Gemini",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Tu Claude y tu Gemini reales en una ventana, con chats, proyectos y memoria compartidos, y paso de uno a otro cuando se acaba el uso.",
   "icons": {
     "16": "icons/16.png",
@@ -11,15 +11,37 @@
   },
   "action": {
     "default_title": "Claude + Gemini",
-    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
   },
-  "background": { "service_worker": "background.js" },
-  "permissions": ["storage", "alarms", "notifications", "tabs"],
-  "host_permissions": ["https://claude.ai/*", "https://gemini.google.com/*", "https://raw.githubusercontent.com/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://raw.githubusercontent.com/*",
+    "https://api.github.com/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://claude.ai/*", "https://gemini.google.com/*"],
-      "js": ["shared.js", "content.js"],
+      "matches": [
+        "https://claude.ai/*",
+        "https://gemini.google.com/*"
+      ],
+      "js": [
+        "shared.js",
+        "piezas.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ]

@@ -1,0 +1,43 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Claude</title>
+<style>body{font-family:sans-serif;margin:0;display:flex;height:100vh}nav{width:230px;background:#f4f3ee;padding:10px;display:flex;flex-direction:column;gap:6px}nav a{display:flex;color:#333}main{flex:1;display:flex;flex-direction:column}header{height:44px;border-bottom:1px solid #ddd;padding:8px}#msgs{flex:1;overflow:auto;padding:20px}fieldset{margin:12px;border:1px solid #ccc;border-radius:16px;min-height:70px}.ProseMirror{min-height:40px;outline:none;white-space:pre-wrap}.att{border:1px solid #999;padding:4px 8px;margin:4px;display:inline-block;border-radius:6px}</style></head>
+<body><nav><a href="/new" id="newc"><span class="truncate">Nuevo chat</span></a>
+<a href="/chat/abc"><span class="truncate">Plan running</span></a>
+<a href="/chat/zzz"><span class="truncate">Usage limit reached explicación</span></a>
+<a href="/project/p1"><span class="truncate">Proyecto Viaje</span></a></nav>
+<main><header id="hdr"></header><div id="msgs"></div>
+<fieldset><div id="atts"></div><div class="ProseMirror" contenteditable="true" role="textbox"></div><input type="file" multiple hidden><button aria-label="Send message">↑</button></fieldset></main>
+<script>
+const canned = {'/chat/abc':[
+ ['u','Hola, me llamo Marcos y quiero un plan para correr por la montaña.'],
+ ['a','¡Claro, Marcos! Empezamos con 3 salidas por semana.\n\nRecordar: Le gusta correr por la montaña'],
+ ['u','¿Y si llego al usage limit reached?'],
+ ['a','Si ves "usage limit reached" en una app, espera al reinicio.']],
+ '/chat/zzz':[['u','Explícame qué es un límite de uso'],['a','Es un tope de mensajes por periodo.']]};
+const P=()=>location.pathname;
+const load=()=>JSON.parse(localStorage.getItem('conv:'+P())||'null')||canned[P()]||[];
+const save=c=>localStorage.setItem('conv:'+P(),JSON.stringify(c));
+function draw(){
+  const m=document.getElementById('msgs');
+  document.title = P()==='/chat/abc'?'Plan running - Claude':(P().startsWith('/chat/')?'Chat - Claude':'Claude');
+  document.getElementById('hdr').innerHTML = P().startsWith('/project/')?'<h1>Proyecto Viaje</h1>':'';
+  if(P().startsWith('/chat/')) m.innerHTML=load().map(([r,t,f])=>r==='u'?`<div class="mb-1 group">${f?`<div class="att">${f}</div>`:''}<div data-testid="user-message">${t}</div></div>`:`<div class="group relative"><div class="font-claude-response">${t.split('\n').map(x=>'<p>'+x+'</p>').join('')}</div></div>`).join('');
+  else m.innerHTML='';
+}
+draw();
+addEventListener('popstate',draw);
+document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();history.pushState({},'',a.getAttribute('href'));draw();});
+const ed=document.querySelector('.ProseMirror'), inp=document.querySelector('input[type=file]');
+window.__att=[];
+inp.addEventListener('change',async()=>{for(const f of inp.files){const t=await f.text();window.__att.push({name:f.name,text:t});const d=document.createElement('div');d.className='att';d.textContent=f.name;document.getElementById('atts').appendChild(d);}});
+ed.addEventListener('paste',e=>{e.preventDefault();const t=e.clipboardData.getData('text/plain');if(t.length>3000){const d=document.createElement('div');d.className='att';d.textContent='PASTED';document.getElementById('atts').appendChild(d);window.__att.push({name:'PASTED',text:t});}else document.execCommand('insertText',false,t);});
+function send(){
+  const t=ed.innerText.trim(); if(!t && !window.__att.length) return;
+  const sent=JSON.parse(localStorage.getItem('claudeSent')||'[]'); sent.push({t,att:window.__att.map(a=>a.name)}); localStorage.setItem('claudeSent',JSON.stringify(sent));
+  if(!P().startsWith('/chat/')){history.pushState({},'','/chat/new'+sent.length);}
+  const c=load(); c.push(['u',t,window.__att.map(a=>a.name).join(', ')]); save(c);
+  ed.innerText=''; window.__att=[]; document.getElementById('atts').innerHTML=''; draw();
+  setTimeout(()=>{const c=load(); c.push(['a','Respuesta de Claude de prueba.']); save(c); draw();},300);
+}
+ed.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
+document.querySelector('[aria-label="Send message"]').onclick=send;
+</script></body></html>

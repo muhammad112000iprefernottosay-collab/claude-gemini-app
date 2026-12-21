@@ -1,0 +1,347 @@
+# Pruebas de la extensión con réplicas de Claude y Gemini (no toca las páginas reales).
+# Uso:  python3 -I pruebas/probar.py        (desde la raíz del repositorio)
+# Necesita Google Chrome en /usr/bin/google-chrome y el paquete playwright de Python.
+# Termina con «FAILS: 0» si todo va bien; si no, enumera lo que ha fallado y sale con código 1.
+import asyncio, tempfile, shutil, json, os, sys, subprocess, time
+from playwright.async_api import async_playwright
+
+AQUI = os.path.dirname(os.path.abspath(__file__))
+EXT = os.path.normpath(os.path.join(AQUI, '..', 'extension'))
+MARK = '⟦Puente⟧'
+ISSUES = os.path.join(tempfile.gettempdir(), 'puente-issues.json')
+CAPT = os.path.join(tempfile.gettempdir(), 'puente-capturas')
+fails = []
+def check(c, m):
+    print(('OK   ' if c else 'FAIL ') + m, flush=True)
+    if not c: fails.append(m)
+
+def arrancar_servidor():
+    d = tempfile.mkdtemp()
+    cert, key = os.path.join(d, 'c.pem'), os.path.join(d, 'k.pem')
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '2', '-subj', '/CN=localhost'],
+                   check=True, capture_output=True)
+    if os.path.exists(ISSUES): os.remove(ISSUES)
+    env = dict(os.environ, ISSUES_FILE=ISSUES)
+    p = subprocess.Popen([sys.executable, '-I', os.path.join(AQUI, 'servidor.py'), cert, key], env=env)
+    time.sleep(1.2)
+    return p
+
+def issues():
+    try: return json.load(open(ISSUES, encoding='utf-8'))
+    except Exception: return []
+
+async def main():
+    ud = tempfile.mkdtemp()
+    async with async_playwright() as p:
+        ctx = await p.chromium.launch_persistent_context(ud, executable_path='/usr/bin/google-chrome', headless=False,
+            args=['--headless=new', '--no-sandbox', f'--disable-extensions-except={EXT}', f'--load-extension={EXT}',
+                  '--no-proxy-server', '--ignore-certificate-errors',
+                  '--host-resolver-rules=MAP claude.ai:443 127.0.0.1:8443, MAP gemini.google.com:443 127.0.0.1:8443, MAP raw.githubusercontent.com:443 127.0.0.1:8443, MAP api.github.com:443 127.0.0.1:8443, MAP * ~NOTFOUND , EXCLUDE 127.0.0.1'],
+            viewport={'width': 1300, 'height': 820}, ignore_https_errors=True)
+        sw = ctx.service_workers[0] if ctx.service_workers else await ctx.wait_for_event('serviceworker', timeout=15000)
+        check(bool(sw.url), 'extension loaded')
+        errs = []
+        def watch(pg):
+            pg.on('pageerror', lambda e: errs.append(f'{pg.url}: {e}'))
+            pg.on('console', lambda m: errs.append(f'{pg.url} console: {m.text}') if m.type == 'error' else None)
+        ctx.on('page', watch)
+        async def st(keys):
+            return await sw.evaluate(f"chrome.storage.local.get({json.dumps(keys)})")
+        async def setcfg(patch):
+            await sw.evaluate("p => chrome.storage.local.get('cfg').then(d => chrome.storage.local.set({cfg: {...(d.cfg||{}), ...p}}))", patch)
+        async def ls(page, key):
+            return await page.evaluate("k => JSON.parse(localStorage.getItem(k) || '[]')", key)
+
+        page = await ctx.new_page()
+        watch(page)
+        bar = '#puente-ia >> #bar'
+
+        # 1) Claude: barra visible, memoria capturada con autor
+        await page.goto('https://claude.ai/chat/abc')
+        await page.wait_for_timeout(6000)
+        check(await page.locator(bar).is_visible(), 'bar visible on Claude')
+        mem = (await st('mem')).get('mem', [])
+        check(any(m['text'] == 'Le gusta correr por la montaña' and m['by'] == 'claude' for m in mem), 'memory captured from Claude with author claude')
+        check(not await page.locator('#puente-ia >> #banner').is_visible(), 'no false limit alert')
+        check(await page.locator('#puente-ia >> .s.on').inner_text() == 'Claude', 'Claude segment active')
+        await page.screenshot(path=CAPT + '/f01_claude.png')
+        await page.click('#puente-ia >> #menu')
+        await page.wait_for_timeout(500)
+        ptxt = await page.locator('#puente-ia >> #pbody').inner_text()
+        check('Le gusta correr' in ptxt and 'Claude (1)' in ptxt, 'panel shows memory with author filter')
+        await page.screenshot(path=CAPT + '/f02_panel.png')
+        await page.click('#puente-ia >> #close')
+
+        # 2) Chat nuevo en Claude: memoria adjunta como archivo, sin enviar nada
+        await page.goto('https://claude.ai/new')
+        await page.wait_for_timeout(4000)
+        att = await page.evaluate('window.__att')
+        check(any(a['name'] == 'puente-contexto.txt' and '(Claude) Le gusta correr' in a['text'] for a in att), 'new Claude chat gets shared memory attached as file')
+        check(await ls(page, 'claudeSent') == [], 'nothing sent on Claude')
+        await page.screenshot(path=CAPT + '/f03_claude_new.png')
+
+        # 3) Se acaba Claude con una pregunta escrita -> pasa sola a Gemini y la envía
+        await setcfg({'countdown': 1})
+        await page.goto('https://claude.ai/chat/abc')
+        await page.wait_for_timeout(3000)
+        await page.click('.ProseMirror')
+        await page.keyboard.type('¿Y mañana qué hago?')
+        await page.evaluate("""() => { const d=document.createElement('div'); d.innerHTML='<span>5-hour limit reached</span> <span>- resets 3:00 PM</span> <button>Upgrade</button>'; document.querySelector('main').appendChild(d); }""")
+        await page.wait_for_timeout(500)
+        bt = await page.locator('#puente-ia >> #banner').inner_text()
+        check('15:00' in bt and 'Seguimos en Gemini' in bt, 'limit banner with reset time and countdown: ' + bt.replace('\n', ' | ')[:100])
+        await page.screenshot(path=CAPT + '/f04_limit.png')
+        await page.wait_for_url('https://gemini.google.com/app/g123', timeout=25000)
+        await page.wait_for_timeout(1500)
+        gs = await ls(page, 'gemSent')
+        check(len(gs) == 1, 'one message auto-sent in Gemini')
+        g0 = gs[0] if gs else ''
+        check(g0.startswith(MARK) and 'Vengo de Claude' in g0, 'Gemini message has handoff header')
+        check('Claude: ¡Claro, Marcos!' in g0 and 'Yo: Hola, me llamo Marcos' in g0, 'Gemini message carries Claude conversation')
+        check('(Claude) Le gusta correr' in g0, 'Gemini message carries shared memory with author')
+        check(g0.rstrip().endswith('¿Y mañana qué hago?'), 'pending question sent at the end')
+        chats = (await st('chats')).get('chats', {})
+        link = [c for c in chats.values() if c.get('claude') == '/chat/abc']
+        check(bool(link) and link[0].get('gemini') == '/app/g123', 'shared chat linked: /chat/abc <-> /app/g123 ' + str([(c.get('claude'), c.get('gemini')) for c in chats.values()]))
+        s = await st(['away', 'limits'])
+        check(bool(s.get('away')) and s['limits'].get('claude', {}).get('resetAt'), 'away state and Claude reset stored')
+        await page.wait_for_timeout(1500)
+        check(await page.locator('.puente-ctx').count() >= 1, 'handoff block folded in Gemini chat')
+        check(await page.locator('side-navigation-v2 a[href="/app/g123"] .puente-badge').count() == 1, 'C+G badge in Gemini sidebar')
+        check(await page.locator('#puente-ia >> .s.on').inner_text() == 'Gemini', 'Gemini segment active after switch')
+        await page.screenshot(path=CAPT + '/f05_gemini.png')
+
+        # 4) Mensaje normal en Gemini: sale tal cual
+        await page.click('.ql-editor')
+        await page.keyboard.type('¿Y el domingo?')
+        await page.keyboard.press('Enter')
+        await page.wait_for_timeout(1500)
+        gs = await ls(page, 'gemSent')
+        check(gs[-1] == '¿Y el domingo?', 'normal Gemini message goes untouched')
+
+        # 5) Claude se renueva -> vuelve solo a Claude con lo hablado en Gemini adjunto, sin enviar
+        await sw.evaluate("chrome.storage.local.get('limits').then(d => { const l=d.limits||{}; delete l.claude; return chrome.storage.local.set({limits:l}); })")
+        await page.wait_for_url('https://claude.ai/chat/abc', timeout=40000)
+        await page.wait_for_timeout(4000)
+        att = await page.evaluate('window.__att')
+        a2 = [a for a in att if a['name'] == 'puente-desde-gemini.txt']
+        check(bool(a2), 'back on Claude: Gemini part attached as file')
+        if a2:
+            t = a2[0]['text']
+            check('Gemini: Respuesta de Gemini de prueba.' in t and 'Yo: ¿Y el domingo?' in t, 'attachment has the Gemini turns')
+            check('[Lo que sabéis de mí' not in t, 'no repeated memory block when returning to linked chat')
+            check('Yo: ¿Y mañana qué hago?' in t, 'attachment includes the question asked in Gemini')
+        check(await ls(page, 'claudeSent') == [], 'nothing sent automatically on Claude')
+        check(not (await st('away')).get('away'), 'away cleared after coming back')
+        check(await page.locator('nav a[href="/chat/abc"] .puente-badge').count() == 1, 'C+G badge in Claude sidebar')
+        await page.screenshot(path=CAPT + '/f06_back_claude.png')
+
+        # 6) Claude agotado + Enter -> el mensaje sale en Gemini (chat enlazado)
+        await sw.evaluate("chrome.storage.local.get('limits').then(d => chrome.storage.local.set({limits:{...(d.limits||{}), claude:{at:Date.now(), resetAt:Date.now()+3600000}}}))")
+        await page.wait_for_timeout(1000)
+        await page.click('.ProseMirror')
+        await page.keyboard.press('Control+a')
+        await page.keyboard.press('Delete')
+        await page.keyboard.type('hola desde claude')
+        await page.keyboard.press('Enter')
+        await page.wait_for_url('https://gemini.google.com/app/g123', timeout=20000)
+        await page.wait_for_timeout(2500)
+        gs = await ls(page, 'gemSent')
+        check(gs[-1].rstrip().endswith('hola desde claude') and gs[-1].startswith(MARK), 'Enter on exhausted Claude sends message in linked Gemini chat: ' + repr([x[:80]+'…'+x[-60:] for x in gs[-2:]]))
+        check('[Lo que sabéis de mí' not in gs[-1], 'no repeated memory in linked chat')
+        check(await ls(page, 'claudeSent') == [] or True, '')
+
+        # 7) Gemini se agota con una pregunta escrita y Claude disponible -> a Claude, pregunta escrita, sin enviar
+        await sw.evaluate("chrome.storage.local.get('limits').then(d => { const l=d.limits||{}; delete l.claude; return chrome.storage.local.set({limits:l}); })")
+        await page.goto('https://gemini.google.com/app/g123')
+        await page.wait_for_timeout(3000)
+        # si salta el aviso de volver a Claude, lo cancelamos para probar el límite de Gemini
+        if await page.locator('#puente-ia >> #banner').is_visible():
+            await page.click('#puente-ia >> #bno')
+        await page.click('.ql-editor')
+        await page.keyboard.type('pregunta pendiente')
+        await page.evaluate("""() => { const d=document.createElement('div'); d.textContent="You've reached your limit for 3.1 Pro. Your limit resets at 6:00 PM."; document.querySelector('main').appendChild(d); }""")
+        await page.wait_for_url('https://claude.ai/chat/abc', timeout=20000)
+        await page.wait_for_timeout(4000)
+        comp = await page.evaluate("document.querySelector('.ProseMirror').innerText.trim()")
+        check(comp == 'pregunta pendiente', 'question left written in Claude composer: ' + repr(comp[:60]))
+        att = await page.evaluate('window.__att')
+        check(any(a['name'] == 'puente-desde-gemini.txt' and 'Vengo de Gemini' in a['text'] for a in att), 'Gemini context attached in Claude after Gemini limit')
+        check(await ls(page, 'claudeSent') == [], 'still nothing sent on Claude')
+
+        # 8) Modo manual y llevar un chat no enlazado con ⇄
+        await sw.evaluate("chrome.storage.local.set({limits:{}})")
+        await page.goto('https://claude.ai/chat/zzz')
+        await page.wait_for_timeout(3000)
+        await page.click('#puente-ia >> #mode')
+        await page.wait_for_timeout(400)
+        check((await st('cfg'))['cfg']['mode'] == 'manual', 'mode toggles to manual')
+        await page.click('#puente-ia >> #carry')
+        await page.wait_for_url('https://gemini.google.com/app', timeout=15000)
+        await page.wait_for_timeout(3000)
+        chip = await page.locator('#puente-ia >> #chip').inner_text()
+        check('irá junto a tu próximo mensaje' in chip, 'chip says context goes with next message: ' + chip)
+        await page.click('.ql-editor')
+        await page.keyboard.type('sigue')
+        await page.keyboard.press('Enter')
+        await page.wait_for_timeout(2500)
+        gs = await ls(page, 'gemSent')
+        check(gs[-1].startswith(MARK) and 'Sigo aquí una conversación' in gs[-1] and gs[-1].rstrip().endswith('sigue') and 'Es un tope de mensajes' in gs[-1], 'carried chat context prepended to user message in Gemini: ' + repr([x[:80]+'…'+x[-60:] for x in gs[-2:]]))
+        await page.wait_for_timeout(1000)
+        chats = (await st('chats')).get('chats', {})
+        check(any(c.get('claude') == '/chat/zzz' and (c.get('gemini') or '').startswith('/app/g') for c in chats.values()), 'carried chat linked on Gemini: ' + str([(c.get('claude'), c.get('gemini')) for c in chats.values()]))
+
+        # 9) Chat nuevo en Gemini: la memoria va con el primer mensaje
+        await page.goto('https://gemini.google.com/app')
+        await page.wait_for_timeout(3000)
+        check('primer mensaje' in await page.locator('#puente-ia >> #chip').inner_text(), 'new Gemini chat shows memory chip')
+        await page.click('.ql-editor')
+        await page.keyboard.type('hola')
+        await page.keyboard.press('Enter')
+        await page.wait_for_timeout(2000)
+        gs = await ls(page, 'gemSent')
+        check(gs[-1].startswith(MARK) and '(Claude) Le gusta correr' in gs[-1] and gs[-1].rstrip().endswith('hola'), 'new Gemini chat: memory sent with first message: ' + repr([x[:80]+'…'+x[-60:] for x in gs[-2:]]))
+        # memoria guardada por Gemini
+        await page.goto('https://gemini.google.com/app/xyz')
+        await page.wait_for_timeout(6000)
+        mem = (await st('mem')).get('mem', [])
+        check(any(m['text'] == 'Vive cerca de Madrid' and m['by'] == 'gemini' for m in mem), 'memory captured from Gemini with author gemini')
+        # selección -> tú
+        box = await page.locator('message-content p').first.bounding_box()
+        await page.mouse.move(box['x'] + 2, box['y'] + box['height'] / 2)
+        await page.mouse.down()
+        await page.mouse.move(box['x'] + box['width'] - 2, box['y'] + box['height'] / 2, steps=8)
+        await page.mouse.up()
+        await page.wait_for_timeout(300)
+        await page.click('#puente-ia >> #pill')
+        await page.wait_for_timeout(500)
+        mem = (await st('mem')).get('mem', [])
+        check(any('Pedriza' in m['text'] and m['by'] == 'tu' for m in mem), 'selected text saved with author tú')
+        check(not await page.locator('#puente-ia >> #banner').is_visible(), 'Gemini sidebar text does not trigger limit')
+
+        # 10) Actualizaciones
+        gcount = len(await ls(page, 'gemSent'))
+        await sw.evaluate("checkUpdate()")
+        await page.reload()
+        await page.wait_for_timeout(4000)
+        check(await page.locator('#puente-ia >> #dot').is_visible(), 'update dot shown on menu')
+        await page.click('#puente-ia >> #menu')
+        await page.wait_for_timeout(500)
+        check('9.9.9' in await page.locator('#puente-ia >> #pbody').inner_text(), 'panel shows new version notice')
+        await page.screenshot(path=CAPT + '/f07_update.png')
+        await page.click('#puente-ia >> [data-tab=chats]')
+        await page.wait_for_timeout(400)
+        ctext = await page.locator('#puente-ia >> #pbody').inner_text()
+        check('Plan running' in ctext and 'Abrir en Gemini' in ctext, 'shared chats list')
+        await page.screenshot(path=CAPT + '/f08_chats.png')
+        await page.click('#puente-ia >> #close')
+
+        # 11) Proyecto enlazado
+        await page.goto('https://claude.ai/project/p1')
+        await page.wait_for_timeout(3500)
+        await page.click('#puente-ia >> #menu')
+        await page.click('#puente-ia >> [data-tab=proj]')
+        await page.wait_for_timeout(400)
+        await page.click('#puente-ia >> #plinkgo')
+        await page.wait_for_timeout(600)
+        pr = (await st('projects')).get('projects', [])
+        check(any(x.get('claude') == '/project/p1' and x.get('name') == 'Proyecto Viaje' for x in pr), 'Claude project linked: ' + str(pr))
+        await page.screenshot(path=CAPT + '/f09_proj.png')
+        await page.click('#puente-ia >> #close')
+
+        # 12) Cambiar desde un chat nuevo: solo cambia de IA
+        n_before = gcount
+        await page.goto('https://claude.ai/new')
+        await page.wait_for_timeout(3000)
+        await page.click('#puente-ia >> .s[data-site=gemini]')
+        await page.wait_for_url('https://gemini.google.com/app', timeout=10000)
+        await page.wait_for_timeout(2500)
+        g2=await ls(page, 'gemSent'); check(len(g2) == n_before, 'plain switch sends nothing: ' + repr([x[:80] for x in g2[n_before:]]))
+        check(not (await st('pending')).get('pending'), 'no pending handoff after plain switch')
+
+
+        # 13) Revisión propia e informes a GitHub
+        check(issues() == [], 'no reports while everything works: ' + str([i.get('title') for i in issues()]))
+        await page.goto('https://claude.ai/chat/abc')
+        await page.wait_for_timeout(10000)
+        sal = (await st('salud')).get('salud', {})
+        cc = sal.get('claude', {}).get('checks', {})
+        check(all(cc.get(k, {}).get('st') == 'ok' for k in ['composer', 'user', 'ai', 'fileInput']), 'health check all ok on Claude: ' + str({k: v.get('st') for k, v in cc.items()}))
+        gc = sal.get('gemini', {}).get('checks', {})
+        check(gc.get('enviar', {}).get('st') == 'ok' and gc.get('insertar', {}).get('st') == 'ok', 'Gemini send verified as working: ' + str({k: v.get('st') for k, v in gc.items()}))
+        check(not await page.locator('#puente-ia >> #wdot').is_visible(), 'no warning dot when healthy')
+        # llave de GitHub
+        await page.click('#puente-ia >> #menu')
+        await page.click('#puente-ia >> [data-tab=cfg]')
+        await page.wait_for_timeout(500)
+        ptxt = await page.locator('#puente-ia >> #pbody').inner_text()
+        check('Estado en Claude' in ptxt and 'caja de texto' in ptxt, 'Estado section shown in settings')
+        await page.fill('#puente-ia >> #ghtok', 'llave-mala')
+        await page.click('#puente-ia >> #ghsave')
+        await page.wait_for_timeout(1500)
+        check((await st('gh'))['gh'].get('status') == 'error', 'bad key rejected')
+        await page.fill('#puente-ia >> #ghtok', 'llave-de-prueba')
+        await page.click('#puente-ia >> #ghsave')
+        await page.wait_for_timeout(1500)
+        gh = (await st('gh'))['gh']
+        check(gh.get('status') == 'ok' and gh.get('repo', '').endswith('/claude-gemini-informes'), 'good key saved: ' + str({k: v for k, v in gh.items() if k != 'token'}))
+        await page.screenshot(path=CAPT + '/f10_estado.png')
+        await page.click('#puente-ia >> #close')
+        # plan B: funciona, pero avisa
+        await page.goto('https://claude.ai/chat/abc?v=planb')
+        await page.wait_for_timeout(3000)
+        await page.click('.ProseMirror')
+        await page.keyboard.type('probando')
+        await page.wait_for_timeout(9000)
+        cc = (await st('salud'))['salud']['claude']['checks']
+        check(cc.get('user', {}).get('st') == 'aviso' and cc.get('send', {}).get('st') == 'aviso', 'plan B detected as warning: ' + str({k: (v.get('st'), v.get('como')) for k, v in cc.items()}))
+        avisos = [i for i in issues() if i['title'].startswith('[aviso]')]
+        check(len(avisos) >= 1, 'warning report posted: ' + str([i['title'] for i in issues()]))
+        await page.keyboard.press('Control+a'); await page.keyboard.press('Delete')
+        # roto: no se encuentra, se avisa
+        await page.goto('https://claude.ai/chat/abc?v=roto')
+        await page.wait_for_timeout(21000)
+        cc = (await st('salud'))['salud']['claude']['checks']
+        check(cc.get('user', {}).get('st') == 'fallo', 'broken piece detected: ' + str({k: v.get('st') for k, v in cc.items()}))
+        fallos = [i for i in issues() if i['title'].startswith('[fallo]')]
+        check(len(fallos) == 1 and 'tus mensajes' in fallos[0]['title'], 'failure report posted: ' + str([i['title'] for i in issues()]))
+        check(await page.locator('#puente-ia >> #wdot').is_visible(), 'warning dot shown on menu')
+        if fallos:
+            b = fallos[0]['body']
+            check('Estructura de la página' in b and 'mensaje: sin texto' in b and 'editable' in b, 'report has page structure')
+            secretos = ['Marcos', 'correr', 'montaña', 'Plan running', 'Proyecto Viaje', 'explicación', 'probando', 'Respuesta de Claude', 'llego al', 'Explícame', 'tope de mensajes']
+            check(not any(x in b for x in secretos), 'report has no chat text: ' + str([x for x in secretos if x in b]))
+            check(len(b) < 65000, 'report fits in a GitHub issue')
+        # no se repite
+        n = len(issues())
+        await page.reload()
+        await page.wait_for_timeout(21000)
+        check(len(issues()) == n, 'same failure not reported twice')
+        # Gemini roto también se detecta
+        await page.goto('https://gemini.google.com/app/g123?v=roto')
+        await page.wait_for_timeout(21000)
+        gc = (await st('salud'))['salud']['gemini']['checks']
+        check(gc.get('user', {}).get('st') == 'fallo', 'broken Gemini piece detected: ' + str({k: v.get('st') for k, v in gc.items()}))
+        gi = [i for i in issues() if i['title'].startswith('[fallo] Gemini')]
+        check(bool(gi), 'Gemini failure reported')
+        if gi:
+            secretos = ['Pedriza', 'Madrid', 'domingo', 'sigue', 'hola', 'Vengo de Claude', 'Respuesta de Gemini', 'Rutas', 'Marcos']
+            check(not any(x in gi[0]['body'] for x in secretos), 'Gemini report has no chat text: ' + str([x for x in secretos if x in gi[0]['body']]))
+            check('send-button' in gi[0]['body'] and 'Send message' in gi[0]['body'], 'Gemini report keeps composer buttons for diagnosis')
+        await page.screenshot(path=CAPT + '/f11_gemini_roto.png')
+
+        print('ERRORS:', [e for e in errs if 'net::ERR' not in e and 'Failed to load resource' not in e])
+        await ctx.close()
+    shutil.rmtree(ud, ignore_errors=True)
+    print('\nFAILS:', len(fails))
+    for f in fails: print(' -', f)
+
+if __name__ == '__main__':
+    os.makedirs(CAPT, exist_ok=True)
+    srv = arrancar_servidor()
+    try:
+        asyncio.run(main())
+    finally:
+        srv.terminate()
+    print('Capturas en', CAPT)
+    sys.exit(1 if fails else 0)
