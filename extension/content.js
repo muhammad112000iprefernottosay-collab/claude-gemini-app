@@ -118,16 +118,16 @@
     .rec span,.rec i{color:var(--mut);font-style:normal}.rec u{margin-left:5px;color:#b8482a;font-weight:600;text-decoration:none}
     .rec:not(:disabled){cursor:pointer}.rec:not(:disabled):hover{border-color:var(--c)}.rec:disabled{opacity:.85}
     .sel{position:fixed;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 44px #00000040;padding:10px;max-width:calc(100vw - 16px);overflow:auto}
-    .sel .g{display:grid;grid-template-columns:auto repeat(5,58px);gap:5px;align-items:center}
-    .sel .g b{font-size:13.5px;font-weight:500;padding:0 12px 0 4px;white-space:nowrap}.sel .g b.act{font-weight:700}
-    .sel .c{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:8px;height:32px;font-size:12.5px;padding:0;cursor:pointer}
+    .sel{width:min(400px,calc(100vw - 16px));padding:12px}
+    .sel .st{font-size:12px;font-weight:600;color:var(--mut);margin:0 2px 6px}
+    .sel .fi{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.sel .fi:last-child{margin-bottom:0}
+    .sel .c{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:9px;height:34px;font-size:13px;padding:0 12px;cursor:pointer}
     .sel .c:hover{background:var(--soft);border-color:var(--mut)}
-    .sel .c.re{outline:2px solid var(--c);outline-offset:-1px}
-    .sel .c.on{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
-    .sel .no{text-align:center;color:var(--mut);font-size:12px}
-    .sel .pie{display:flex;align-items:center;gap:12px;margin:9px 4px 0;font-size:12px;color:var(--mut)}.sel .pie span{margin-right:auto}
-    .sel .pie button{border:0;background:none;color:var(--ink);font-size:12px;padding:2px 0;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-    .sel .mk{display:inline-block;width:9px;height:9px;border:2px solid var(--c);border-radius:3px;margin-right:5px;vertical-align:-1px}
+    .sel .c.on,.sel .c.on:hover{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+    .sel .c.re{outline:2px solid var(--c);outline-offset:1px}
+    .sel .recbtn{width:100%;text-align:left;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:9px;padding:8px 11px;font-size:13px}
+    .sel .recbtn span{color:var(--mut)}.sel .recbtn u{float:right;color:#b8482a;font-weight:600;text-decoration:none}
+    .sel .recbtn:not(:disabled){cursor:pointer}.sel .recbtn:not(:disabled):hover{border-color:var(--c)}
     .toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,8px);background:#1c1c1f;color:#fff;border-radius:12px;padding:9px 16px;font-size:13.5px;opacity:0;pointer-events:none;transition:.2s;max-width:min(560px,92vw);text-align:center}
     .toast.on{opacity:1;transform:translate(-50%,0)}
     .pill{position:fixed;border:0;background:#1c1c1f;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px #0004}
@@ -546,16 +546,15 @@
   // del selector o la propia recomendación. Aquí no se toca nunca el Enter ni el botón de enviar.
   const META = { puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'medio' }, normal: { fam: 'sonnet', niv: 'medio' }, delicado: { fam: 'opus', niv: 'alto' } };
   const DE_SERIE = ['Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Haiku 5.5'];
-  const NIV_CORTO = { bajo: 'Bajo', medio: 'Medio', alto: 'Alto', extra: 'Extra', max: 'Máx.' };
   const mayus = t => t[0].toUpperCase() + t.slice(1);
-  let menuVisto = { modelos: [], niveles: {}, completo: false };
-  const md = { adjunto: false, ultimo: '', ruta: '', verTodos: false, cerrado: '' };
+  let menuVisto = { modelos: [], niveles: {}, t: 0 };
+  const md = { adjunto: false, ultimo: '', ruta: '' };
   async function menuCargar() { try { const { menuModelos } = await chrome.storage.local.get('menuModelos'); if (menuModelos) menuVisto = { ...menuVisto, ...menuModelos }; } catch (e) {} }
   function menuApuntar(cambio) {
     const v = MODELOS.visto;
     let m = cambio.completo && v.modelos.length ? v.modelos : [...new Set((menuVisto.modelos.length ? menuVisto.modelos : DE_SERIE).concat(v.modelos))];
     if (cambio.quitar) m = m.filter(x => x !== cambio.quitar);
-    menuVisto = { modelos: m, niveles: { ...menuVisto.niveles, ...v.niveles }, completo: menuVisto.completo || !!cambio.completo };
+    menuVisto = { modelos: m, niveles: { ...menuVisto.niveles, ...v.niveles }, t: cambio.completo ? Date.now() : menuVisto.t };
     if (alive()) chrome.storage.local.set({ menuModelos: menuVisto }).catch(() => {});
   }
   function listaModelos() {
@@ -576,8 +575,6 @@
     if (tipo === 'grande') return { tipo, elige: true };
     if (tipo === 'sigue') tipo = 'puntual';
     if (md.adjunto && (tipo === 'puntual' || tipo === 'sencilla')) tipo = 'normal';
-    // Un mensaje normal dentro de un chat o proyecto empezado: lo mejor es seguir con lo que había
-    if (tipo === 'normal' && (convPath() || projectPath())) return { tipo, fam: a.fam, niv: a.niv, nombre: a.nombre, puesto: true };
     const q = META[tipo], m = a.fam === q.fam ? a : nuevoDe(q.fam); if (!m) return null;
     return { tipo, fam: q.fam, ver: m.ver, niv: q.niv, nombre: m.nombre, puesto: a.fam === q.fam && a.niv === q.niv };
   }
@@ -601,67 +598,72 @@
     el.style.right = Math.max(8, innerWidth - caja.right + 10) + 'px';
     el.style.top = Math.max(50, caja.top - el.offsetHeight - 6) + 'px';
   }
-  // Pone modelo y esfuerzo de una vez, a petición del usuario
+  // Pone modelo y esfuerzo de una vez, a petición del usuario. Si elige otra cosa mientras se está
+  // cambiando, se queda con lo último que haya marcado.
+  let quiero = null, poniendo = false;
   async function ponerModelo(q) {
-    if (MODELOS.ocupado) return;
     if (generating()) return toast('Espera a que Claude termine de responder para cambiar el modelo.');
-    cerrarSel(); $('rec').hidden = true;
-    const r = await MODELOS.poner(q);
-    menuApuntar(r.falta ? { quitar: mayus(q.fam) + ' ' + q.ver } : {});
-    const ed = findComposer(); if (ed) ed.focus();
+    quiero = q; $('rec').hidden = true; if (selPinta) selPinta();
+    if (poniendo) return;
+    poniendo = true;
+    let r = null, u = q;
+    try {
+      while (MODELOS.ocupado) await sleep(50);   // por si aún se está leyendo la lista
+      do { u = quiero; r = await MODELOS.poner(u); menuApuntar(r.falta ? { quitar: mayus(u.fam) + ' ' + u.ver } : {}); } while (quiero !== u);
+    } finally { quiero = null; poniendo = false; }
     if (r.ok) {
-      toast(r.ahora.niv === q.niv ? `Listo: ${MODELOS.texto(r.ahora)}` : `${r.ahora.nombre} no tiene ese esfuerzo. He puesto ${MODELOS.texto(r.ahora)}.`, r.ahora.niv === q.niv ? 2200 : 6000);
+      const igual = r.ahora.niv === u.niv;
+      if (!igual || !selFin) toast(igual ? `Listo: ${MODELOS.texto(r.ahora)}` : `${r.ahora.nombre} no tiene ese esfuerzo. He puesto ${MODELOS.texto(r.ahora)}.`, igual ? 2200 : 6000);
       if (!(salud && salud.checks && salud.checks.modelo && salud.checks.modelo.st === 'ok')) funcCheck('modelo', true);
+      if (selPinta) selPinta();
+      const ed = findComposer(); if (ed) ed.focus();
     } else {
       // Nunca se queda atascado: se abre el menú de Claude y se avisa para arreglarlo
+      cerrarSel();
       fotoMenu = MODELOS.foto;
       await funcCheck('modelo', false, r.motivo); fotoMenu = '';
-      toast(`No he podido poner ${mayus(q.fam)} ${q.ver} · ${MODELOS.NIVEL_NOMBRE[q.niv]}. Te abro el menú de Claude.`, 7000);
+      toast(`No he podido poner ${mayus(u.fam)} ${u.ver} · ${MODELOS.NIVEL_NOMBRE[u.niv]}. Te abro el menú de Claude.`, 7000);
       MODELOS.abrirNormal();
     }
     pintarRec();
   }
-  let selFin = null;
+  // Selector: todos los modelos y todos los esfuerzos a la vista. Se marca lo que se quiera, no se
+  // cierra al marcar, y cambiar de modelo conserva el esfuerzo marcado.
+  let selFin = null, selPinta = null;
   function cerrarSel() { if (selFin) selFin(); }
   function abrirSel() {
     if (selFin) return cerrarSel();
     const el = $('sel'), b = PIEZAS.one('model'); if (!b) return;
-    const pinta = () => {
-      const a = MODELOS.leer() || {}, rec = recomendacion(), todos = listaModelos(), cuenta = {};
-      const vis = todos.filter(m => { cuenta[m.fam] = (cuenta[m.fam] || 0) + 1; return md.verTodos || cuenta[m.fam] <= 2 || m.nombre === a.nombre; });
-      const celda = (m, n) => {
-        const hay = menuVisto.niveles[m.nombre];
-        if (hay && !hay.includes(n)) return '<span class="no">–</span>';
-        const on = a.nombre === m.nombre && a.niv === n, re = rec && !rec.elige && rec.nombre === m.nombre && rec.niv === n;
-        return `<button class="c${on ? ' on' : ''}${re ? ' re' : ''}" data-m="${esc(m.fam)}|${esc(m.ver)}|${n}" aria-pressed="${on}" aria-label="${esc(m.nombre)}, esfuerzo ${MODELOS.NIVEL_NOMBRE[n]}${re ? ', recomendado' : ''}">${NIV_CORTO[n]}</button>`;
-      };
-      el.innerHTML = '<div class="g">' + vis.map(m => `<b class="${m.nombre === a.nombre ? 'act' : ''}">${esc(m.nombre)}</b>` + MODELOS.NIVEL.map(n => celda(m, n)).join('')).join('') + '</div>' +
-        `<div class="pie"><span>${rec && !rec.elige ? '<i class="mk"></i>Recomendado' : 'Más esfuerzo gasta más uso'}</span>
-          ${!md.verTodos && (!menuVisto.completo || vis.length < todos.length) ? '<button data-mas>Ver más modelos</button>' : ''}<button data-orig>Menú de Claude</button></div>`;
+    const marcado = () => {
+      if (quiero) return { ...quiero, nombre: mayus(quiero.fam) + ' ' + quiero.ver };
+      return MODELOS.leer() || {};
+    };
+    const pinta = selPinta = () => {
+      const a = marcado(), rec = recomendacion(), re = rec && !rec.elige ? rec : {}, hay = menuVisto.niveles[a.nombre];
+      const bot = (attr, txt, on, m) => `<button class="c${on ? ' on' : ''}${m ? ' re' : ''}" ${attr} aria-pressed="${!!on}"${m ? ' title="Recomendado"' : ''}>${esc(txt)}</button>`;
+      el.innerHTML = '<div class="st">Modelo</div><div class="fi">' + listaModelos().map(m => bot(`data-m="${esc(m.fam)}|${esc(m.ver)}"`, m.nombre, m.nombre === a.nombre, m.nombre === re.nombre)).join('') +
+        '</div><div class="st">Esfuerzo</div><div class="fi">' + MODELOS.NIVEL.filter(n => !hay || hay.includes(n)).map(n => bot(`data-n="${n}"`, MODELOS.NIVEL_NOMBRE[n], n === a.niv, n === re.niv)).join('') + '</div>' +
+        (re.nombre ? `<button class="recbtn" data-rec${re.puesto ? ' disabled' : ''}><span>Recomendado:</span> <b>${esc(MODELOS.texto(re))}</b>${re.puesto ? ' ✓ ya puesto' : ' <u>Poner los dos</u>'}</button>` : '');
       const r = b.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth;
       el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
       el.style.top = Math.max(8, r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(innerHeight - h - 8, r.bottom + 8)) + 'px';
-      el.querySelectorAll('[data-m]').forEach(x => x.onclick = () => {
-        const [fam, ver, niv] = x.dataset.m.split('|');
-        if (x.classList.contains('on')) { cerrarSel(); const ed = findComposer(); if (ed) ed.focus(); return; }
-        ponerModelo({ fam, ver, niv });
-      });
-      el.querySelector('[data-orig]').onclick = () => { cerrarSel(); MODELOS.abrirNormal(); };
-      const mas = el.querySelector('[data-mas]');
-      if (mas) mas.onclick = async () => {
-        if (!menuVisto.completo) {
-          mas.textContent = 'Mirando…'; mas.disabled = true;
-          const q = await MODELOS.mirar();
-          if (q.ok) menuApuntar({ completo: true }); else toast('No he podido leer la lista. Usa «Menú de Claude».');
-        }
-        md.verTodos = true; if (selFin) pinta();
-      };
+      el.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { const [fam, ver] = x.dataset.m.split('|'), y = marcado(); if (y.fam !== fam || y.ver !== ver) ponerModelo({ fam, ver, niv: y.niv || 'medio' }); });
+      el.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { const y = marcado(); if (y.fam && y.niv !== x.dataset.n) ponerModelo({ fam: y.fam, ver: y.ver, niv: x.dataset.n }); });
+      const rb = el.querySelector('[data-rec]'); if (rb) rb.onclick = () => ponerModelo({ fam: re.fam, ver: re.ver, niv: re.niv });
     };
     const fuera = e => { if (e.isTrusted && !e.composedPath().includes(el) && !(b.contains(e.target))) cerrarSel(); };
-    const esc2 = e => { if (e.isTrusted && e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cerrarSel(); const ed = findComposer(); if (ed) ed.focus(); } };
-    selFin = () => { el.hidden = true; selFin = null; md.verTodos = false; document.removeEventListener('pointerdown', fuera, true); removeEventListener('keydown', esc2, true); pintarRec(); };
+    const tecla = e => {
+      if (!e.isTrusted) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cerrarSel(); const ed = findComposer(); if (ed) ed.focus(); }
+      else if (!e.composedPath().includes(el)) cerrarSel();   // sigue escribiendo o envía
+    };
+    selFin = () => { el.hidden = true; selFin = selPinta = null; document.removeEventListener('pointerdown', fuera, true); removeEventListener('keydown', tecla, true); pintarRec(); };
     el.hidden = false; $('rec').hidden = true; pinta();
-    document.addEventListener('pointerdown', fuera, true); addEventListener('keydown', esc2, true);
+    document.addEventListener('pointerdown', fuera, true); addEventListener('keydown', tecla, true);
+    // La lista completa se lee del menú de Claude al abrir el selector, como mucho una vez al día
+    if (Date.now() - (menuVisto.t || 0) > 24 * 3600 * 1000 && !poniendo && !MODELOS.ocupado && !generating()) {
+      MODELOS.mirar().then(q => { if (q.ok) menuApuntar({ completo: true }); if (selPinta) selPinta(); });
+    }
   }
   if (SITE === 'claude') {
     // Pulsar el nombre del modelo abre el selector rápido en vez del menú de Claude
@@ -673,7 +675,7 @@
     }, true);
     addEventListener('keydown', e => {
       // Décimas de segundo mientras se cambia: que las teclas no caigan en el menú oculto
-      if (MODELOS.ocupado && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if ((MODELOS.ocupado || poniendo) && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (/^(Enter| |ArrowDown|ArrowUp)$/.test(e.key) && enBoton(e)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) abrirSel(); }
     }, true);
     // Archivos del usuario (no los que adjunta la propia app, que empiezan por «puente-»)
@@ -1191,7 +1193,7 @@
         <p class="note">La llave solo sirve para crear avisos en ese repositorio privado. Los avisos llevan la estructura de la página (botones, etiquetas), nunca el texto de tus chats.</p>
         <div class="sh">Modelo y esfuerzo en Claude</div>
         <label class="tg"><input type="checkbox" id="recomendar" ${c.recomendar ? 'checked' : ''}><span><b>Recomendarme</b> modelo y esfuerzo mientras escribo. No cambia nada si no lo pulso.</span></label>
-        <label class="tg"><input type="checkbox" id="selector" ${c.selector ? 'checked' : ''}><span><b>Selector rápido:</b> al pulsar el nombre del modelo, elegir modelo y esfuerzo con un solo clic.</span></label>
+        <label class="tg"><input type="checkbox" id="selector" ${c.selector ? 'checked' : ''}><span><b>Selector rápido:</b> al pulsar el nombre del modelo, ver todos los modelos y esfuerzos y marcar el que quieras.</span></label>
         <div class="sh">Cuando se acaba el uso</div>
         <label class="tg"><input type="radio" name="mode" value="auto" ${c.mode === 'auto' ? 'checked' : ''}><span><b>Automático.</b> Pasa sola a la otra IA con la conversación, tras una cuenta atrás de <input id="cd" type="number" min="1" max="60" value="${esc(c.countdown)}" style="width:52px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink)"> s.</span></label>
         <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
