@@ -114,6 +114,14 @@
     .banner{position:fixed;top:52px;left:50%;transform:translateX(-50%);width:min(560px,94vw);background:var(--bg);border:1px solid var(--line);border-left:5px solid var(--ot);border-radius:14px;box-shadow:0 14px 44px #00000040;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
     .banner b{font-size:15px}
     .banner .bb{display:flex;gap:8px;flex-wrap:wrap}
+    .elige{position:fixed;left:50%;transform:translateX(-50%);width:min(560px,94vw);background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;box-shadow:0 14px 44px #00000040;padding:13px 14px}
+    .elige b.t{font-size:14.5px;display:block;padding-right:28px}
+    .elige .x{position:absolute;top:7px;right:7px}
+    .elige button.o{display:flex;width:100%;align-items:baseline;gap:8px;text-align:left;border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 11px;font-size:13.5px;margin-top:7px;color:var(--ink)}
+    .elige button.o:hover{border-color:var(--mut);background:var(--soft)}
+    .elige button.o.p{border-color:var(--c);border-width:2px;padding:7px 10px}
+    .elige button.o small{color:var(--mut);font-size:12px}
+    .elige kbd{margin-left:auto;font:600 11px system-ui,sans-serif;color:var(--mut);border:1px solid var(--line);border-radius:5px;padding:1px 6px;flex:none}
     .toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,8px);background:#1c1c1f;color:#fff;border-radius:12px;padding:9px 16px;font-size:13.5px;opacity:0;pointer-events:none;transition:.2s;max-width:min(560px,92vw);text-align:center}
     .toast.on{opacity:1;transform:translate(-50%,0)}
     .pill{position:fixed;border:0;background:#1c1c1f;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px #0004}
@@ -143,6 +151,7 @@
       </div>
       <div class="body" id="pbody"></div>
     </div>
+    <div class="elige" id="elige" hidden role="dialog" aria-label="Elegir modelo"></div>
     <div class="banner" id="banner" hidden role="alert"></div>
     <button class="pill" id="pill" hidden>Guardar en la memoria</button>
     <div class="toast" id="toast" role="status"></div>
@@ -511,6 +520,7 @@
       switchTo('gemini', { reason: 'limit', question: txt });
       return true;
     }
+    if (SITE === 'claude' && e.isTrusted && txt) return modeloAlEnviar(e, txt);
     return false;
   }
   document.addEventListener('keydown', e => {
@@ -524,6 +534,159 @@
     const b = e.target.closest && e.target.closest('button, [role="button"]');
     if (b && PIEZAS.is('send', b)) interceptSend(e);
   }, true);
+
+  /* =================== Modelo y esfuerzo automáticos (Claude) =================== */
+  // Al pulsar Enter se mira el mensaje (modelos.js). Pregunta concreta: se baja el modelo.
+  // Trabajo grande: se pregunta. Duda: se queda el modelo del usuario. El Enter del usuario se
+  // retiene mientras se cambia el modelo y luego se suelta: un Enter suyo = un mensaje, nunca más.
+  const META = { puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'medio' } };
+  const OPCIONES = [
+    { fam: 'sonnet', niv: 'medio', nota: 'gasta menos' },
+    { fam: 'opus', niv: 'alto', nota: 'más cuidado' },
+    { fam: 'opus', niv: 'max', nota: 'lo máximo, gasta bastante más' }
+  ];
+  const mayus = s => s[0].toUpperCase() + s.slice(1);
+  let ms = { auto: false, puesto: '', mio: null, chats: {} };
+  const md = { tocado: false, adjunto: false, traspaso: false, pend: null, retenido: false, fallos: 0, etiqueta: '', ruta: '', gesto: 0 };
+  async function msCargar() { try { const { modelos } = await chrome.storage.local.get('modelos'); if (modelos) ms = { ...ms, ...modelos }; } catch (e) {} }
+  function msGuardar() {
+    const k = Object.keys(ms.chats); if (k.length > 300) for (const x of k.slice(0, k.length - 300)) delete ms.chats[x];
+    if (alive()) chrome.storage.local.set({ modelos: ms }).catch(() => {});
+  }
+  // ¿Ha cambiado el usuario el modelo a mano? Entonces manda él.
+  function vigilarModelo() {
+    if (SITE !== 'claude' || MODELOS.ocupado || md.retenido) return;
+    const a = MODELOS.leer(); if (!a) return;
+    const k = MODELOS.clave(a);
+    if (md.etiqueta && md.ruta === path() && k !== md.etiqueta && Date.now() - md.gesto < 5000) {
+      md.tocado = true; ms.auto = false; ms.mio = a; msGuardar();
+    }
+    md.etiqueta = k; md.ruta = path();
+  }
+  if (SITE === 'claude') {
+    const gesto = e => { if (!e.isTrusted || host.contains(e.target)) return; const ed = findComposer(); if (!(ed && ed.contains(e.target))) md.gesto = Date.now(); };
+    document.addEventListener('pointerdown', gesto, true);
+    document.addEventListener('keydown', gesto, true);
+    // Archivos del usuario (no los que adjunta la propia app, que empiezan por «puente-»)
+    const conArchivos = e => { const d = e.type === 'change' ? e.target : e.dataTransfer || e.clipboardData; if (d && d.files && [...d.files].some(f => !f.name.startsWith('puente-'))) md.adjunto = true; };
+    for (const t of ['change', 'drop', 'paste']) document.addEventListener(t, conArchivos, true);
+    // Mientras se cambia el modelo no se escribe en la caja (son décimas de segundo)
+    addEventListener('keydown', e => { if (md.retenido && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  }
+  function planModelo(txt) {
+    const c = D.cfg, nada = { modo: 'yo' };
+    if (!c.autoModelo && !c.askGrande) return null;
+    vigilarModelo();
+    const a = MODELOS.leer(); if (!a) return null;
+    const chat = convPath(), reg = chat ? ms.chats[chat] : null, ka = MODELOS.clave(a);
+    if (md.tocado) return nada;
+    const bajado = ms.auto && ms.mio && ka === ms.puesto && !(reg && reg.m === ka);
+    if (ms.auto && ka !== ms.puesto) { ms.auto = false; msGuardar(); }
+    const mio = bajado ? ms.mio : a;
+    const volver = bajado ? { modo: 'yo', poner: mio, vuelta: true } : nada;
+    const modo = chat ? (reg ? reg.modo : 'yo') : isHome() ? 'nuevo' : 'yo';
+    if (modo === 'yo') return volver;
+    const tipo = MODELOS.clasificar(txt, { enPuntual: modo === 'puntual' });
+    if (tipo === 'grande') return c.askGrande ? { modo: 'yo', preguntar: true, mio, bajado } : volver;
+    if (tipo === 'sigue') return { modo: 'puntual' };
+    const meta = META[tipo];
+    if (!meta || !c.autoModelo || md.adjunto || md.traspaso || projectPath() || md.fallos >= 2) return volver;
+    if (!MODELOS.menor(meta, mio)) return volver;   // solo baja, nunca sube por su cuenta
+    if (a.fam === meta.fam && a.niv === meta.niv) return { modo: 'puntual' };
+    return { modo: 'puntual', poner: meta, mio, baja: true };
+  }
+  function anotar(modo) {
+    const a = MODELOS.leer(), r = { modo, m: modo === 'yo' ? MODELOS.clave(a) : '' }, chat = convPath();
+    if (chat) { ms.chats[chat] = r; msGuardar(); } else md.pend = { r, t: Date.now() };
+    md.tocado = md.adjunto = md.traspaso = false;
+  }
+  function modeloAlEnviar(e, txt) {
+    if (!$('elige').hidden && e.type === 'keydown') return false;   // lo atiende el propio cuadro
+    if (md.retenido || !$('elige').hidden) { e.preventDefault(); e.stopImmediatePropagation(); return true; }
+    if (!D || !alive() || generating() || txt.startsWith('/') || [...document.querySelectorAll('[role="listbox"], [role="menu"]')].some(visible)) return false;
+    let plan = null;
+    try { plan = planModelo(txt); } catch (err) {}
+    if (!plan) return false;
+    if (!plan.poner && !plan.preguntar) { anotar(plan.modo); return false; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (plan.preguntar) preguntarModelo(plan, txt); else cambiarYEnviar(plan, txt);
+    return true;
+  }
+  async function cambiarYEnviar(plan, txt) {
+    md.retenido = true;
+    try {
+      if (plan.poner) {
+        const r = await MODELOS.poner(plan.poner);
+        const a = MODELOS.leer(), k = MODELOS.clave(a);
+        if (plan.baja) { ms.mio = plan.mio; ms.puesto = k; ms.auto = !!a && k !== MODELOS.clave(plan.mio); }
+        else if (r.ok) ms.auto = false;
+        msGuardar();
+        if (r.ok) {
+          md.fallos = 0;
+          toast(plan.baja ? `Pregunta rápida: ${MODELOS.texto(a)}` : `Modelo: ${MODELOS.texto(a)}`, 3000);
+          if (!salud || !salud.checks || !salud.checks.modelo || salud.checks.modelo.st !== 'ok') funcCheck('modelo', true);
+        } else {
+          md.fallos++;
+          fotoMenu = MODELOS.foto;
+          funcCheck('modelo', false, r.motivo).finally(() => { fotoMenu = ''; });
+          // Para subir el modelo no se envía a ciegas: mejor que lo ponga el usuario
+          if (!plan.baja) {
+            md.tocado = true; const ed = findComposer(); if (ed) caretEnd(ed);
+            toast(`No he podido poner ${MODELOS.NIVEL_NOMBRE[plan.poner.niv] ? mayus(plan.poner.fam) + ' · ' + MODELOS.NIVEL_NOMBRE[plan.poner.niv] : mayus(plan.poner.fam)}. Elígelo en el menú de Claude y pulsa Enter.`, 9000);
+            return;
+          }
+        }
+      }
+      await soltarEnvio(plan, txt);
+    } finally { md.retenido = false; const a = MODELOS.leer(); md.etiqueta = MODELOS.clave(a); md.ruta = path(); }
+  }
+  // Suelta el Enter que pulsó el usuario. Una sola vez: si no sale, se lo dice y no insiste.
+  async function soltarEnvio(plan, txt) {
+    const ed = findComposer();
+    const avisa = () => toast('Tu mensaje está escrito: pulsa Enter para enviarlo.', 7000);
+    if (!ed || composerText(ed) !== txt) { md.tocado = true; return avisa(); }
+    caretEnd(ed);
+    let b = null;
+    for (let i = 0; i < 20; i++) { b = sendButton(); if (b && !b.disabled && b.getAttribute('aria-disabled') !== 'true') break; b = null; await sleep(75); }
+    if (!b) { md.tocado = true; return avisa(); }
+    const antes = PIEZAS.all('user').length;
+    anotar(plan.modo);
+    sending = true;
+    try { b.click(); } finally { setTimeout(() => { sending = false; }, 0); }
+    md.retenido = false;
+    if (!await verifySent(antes)) { md.tocado = true; avisa(); }
+  }
+  let eligeFin = null;
+  function preguntarModelo(plan, txt) {
+    const el = $('elige'), ed = findComposer(), t0 = Date.now();
+    const ops = OPCIONES.filter(o => !(o.fam === plan.mio.fam && o.niv === plan.mio.niv));
+    el.innerHTML = `<b class="t">Esto parece un trabajo grande. ¿Con qué lo hago?</b><button class="x" data-x aria-label="Seguir escribiendo">×</button>
+      <button class="o p" data-o="-1"><span>Seguir con <b>${esc(MODELOS.texto(plan.mio))}</b></span><kbd>Enter</kbd></button>` +
+      ops.map((o, i) => `<button class="o" data-o="${i}"><b>${mayus(o.fam)} · ${MODELOS.NIVEL_NOMBRE[o.niv]}</b><small>${o.nota}</small><kbd>${i + 1}</kbd></button>`).join('') +
+      '<p class="note" style="margin-bottom:0">Solo te lo pregunto una vez por chat. Si quieres otro, ciérralo y elígelo en el menú de Claude.</p>';
+    const caja = ed && (ed.closest('fieldset, form') || ed).getBoundingClientRect();
+    el.style.bottom = Math.max(20, Math.min(innerHeight - 330, innerHeight - (caja ? caja.top : innerHeight - 120) + 10)) + 'px';
+    el.hidden = false;
+    const cerrar = () => { el.hidden = true; document.removeEventListener('keydown', teclas, true); eligeFin = null; };
+    const elegir = i => {
+      cerrar();
+      const poner = i < 0 ? (plan.bajado ? plan.mio : null) : { fam: ops[i].fam, niv: ops[i].niv };
+      cambiarYEnviar({ modo: 'yo', poner }, txt);
+    };
+    const teclas = e => {
+      if (!e.isTrusted || /^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return;
+      const n = /^[1-9]$/.test(e.key) ? +e.key - 1 : -1;
+      if (e.key === 'Enter' || (n >= 0 && n < ops.length)) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat && Date.now() - t0 > 300) elegir(n);
+      } else if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cerrar(); }
+      else cerrar();   // sigue escribiendo
+    };
+    document.addEventListener('keydown', teclas, true);
+    eligeFin = cerrar;
+    el.querySelector('[data-x]').onclick = () => { cerrar(); if (ed) caretEnd(ed); };
+    el.querySelectorAll('[data-o]').forEach(b => b.onclick = () => elegir(+b.dataset.o));
+  }
 
   /* =================== Contexto compartido en chats nuevos =================== */
   let ctxDoneFor = '';
@@ -714,8 +877,10 @@
   // para arreglarlo. Ver MANTENIMIENTO.md en el repositorio.
   const PIEZA_NOMBRE = {
     composer: 'caja de texto', send: 'botón de enviar', user: 'tus mensajes', ai: 'respuestas',
-    fileInput: 'entrada para adjuntar', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'adjuntar en Claude'
+    fileInput: 'entrada para adjuntar', model: 'menú del modelo', modelo: 'cambiar modelo y esfuerzo', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'adjuntar en Claude'
   };
+  let mresTxt = '';          // resultado de «Probar el menú de Claude»
+  let fotoMenu = '';         // estructura del menú del modelo cuando algo falla
   let salud = null;          // última revisión de este sitio
   let saludBusy = false;
   const estado = name => { const el = PIEZAS.one(name); const v = PIEZAS.via[name]; return { st: el ? (v > 0 ? 'aviso' : 'ok') : 'fallo', como: PIEZAS.strategy(name, v) }; };
@@ -758,6 +923,7 @@
       if (SITE === 'claude' && findComposer()) {
         // La entrada de archivos está oculta a propósito: basta con que exista
         const n = PIEZAS.all('fileInput').length;
+        if (D && (D.cfg.autoModelo || D.cfg.askGrande)) { const m = estado('model'); res.model = m.st === 'fallo' ? { ...m, st: 'aviso' } : m; }
         res.fileInput = { st: n ? (PIEZAS.via.fileInput > 0 ? 'aviso' : 'ok') : 'aviso', como: PIEZAS.strategy('fileInput', PIEZAS.via.fileInput) };
       }
       const bad = Object.values(res).some(v => v.st === 'fallo');
@@ -810,7 +976,7 @@
       site: SITE, ver: VER, tipo, kind: s.kind || pageKind(), path: PIEZAS.pathPattern(path()),
       checks, okHist, nombres: PIEZA_NOMBRE, bad, warn,
       chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight,
-      lang: document.documentElement.lang || '', t: Date.now(), snapshot: PIEZAS.snapshot()
+      lang: document.documentElement.lang || '', t: Date.now(), snapshot: fotoMenu || PIEZAS.snapshot()
     };
   }
   async function sendReport(manual) {
@@ -1024,6 +1190,11 @@
         <label class="tg"><input type="radio" name="mode" value="auto" ${c.mode === 'auto' ? 'checked' : ''}><span><b>Automático.</b> Pasa sola a la otra IA con la conversación, tras una cuenta atrás de <input id="cd" type="number" min="1" max="60" value="${esc(c.countdown)}" style="width:52px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink)"> s.</span></label>
         <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
         <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Volver sola a Claude cuando se renueve su uso (en automático)</span></label>
+        ${SITE === 'claude' ? `<div class="sh">Modelo y esfuerzo en Claude</div>
+        <label class="tg"><input type="checkbox" id="autoModelo" ${c.autoModelo ? 'checked' : ''}><span><b>Preguntas concretas:</b> elegir solo un modelo ligero. Nunca sube por su cuenta, y en cuanto escribes otra cosa vuelve al tuyo.</span></label>
+        <label class="tg"><input type="checkbox" id="askGrande" ${c.askGrande ? 'checked' : ''}><span><b>Trabajos grandes:</b> preguntarme con qué modelo, una vez por chat.</span></label>
+        <div class="row"><button class="sec" id="mprobar">Probar el menú de Claude</button></div>
+        <p class="note" id="mres">${esc(mresTxt || 'Mira si reconozco los modelos y esfuerzos. No cambia nada.')}</p>` : ''}
         <div class="sh">Memoria</div>
         <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Pasar la memoria y las instrucciones al empezar cada chat nuevo</span></label>
         <label class="tg"><input type="checkbox" id="capture" ${c.capture ? 'checked' : ''}><span>Guardar sola lo que cada IA marque con «Recordar:»</span></label>
@@ -1058,6 +1229,18 @@
       if (del) del.onclick = async () => { await chrome.runtime.sendMessage({ type: 'ghSave', repo: body.querySelector('#ghrepo').value.trim(), token: '', remove: true }); toast('Llave quitada'); renderPanel(); };
       body.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => PUENTE.setCfg({ mode: r.value }));
       body.querySelector('#cd').onchange = e => PUENTE.setCfg({ countdown: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 5)) });
+      if (SITE === 'claude') {
+        ['autoModelo', 'askGrande'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
+        body.querySelector('#mprobar').onclick = async () => {
+          const pon = t => { mresTxt = t; const o = body.querySelector('#mres'); if (o) o.textContent = t; }; pon('Mirando…');
+          const r = await MODELOS.mirar();
+          const nom = n => MODELOS.NIVEL_NOMBRE[n];
+          pon(r.ok ? `Todo bien. Ahora: ${MODELOS.texto(r.ahora)}. Modelos: ${r.modelos.join(', ')}. Esfuerzos: ${r.niveles.map(nom).join(', ')}.` : `No funciona: ${r.motivo}. ${r.modelos ? 'Modelos: ' + r.modelos.join(', ') + '. ' : ''}Ya queda avisado para arreglarlo.`);
+          if (r.ok) md.fallos = 0;
+          fotoMenu = r.ok ? '' : MODELOS.foto;
+          await funcCheck('modelo', r.ok, r.motivo); fotoMenu = '';
+        };
+      }
       ['back', 'ctx', 'capture'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
       body.querySelector('#exp').onclick = async () => {
         const d = await chrome.storage.local.get(['mem', 'instr', 'chats', 'projects', 'cfg']);
@@ -1141,10 +1324,17 @@
   let lastHref = '';
   async function onNav() {
     lastHref = location.href;
+    if (eligeFin) eligeFin();
+    if (SITE === 'claude') {
+      await msCargar();
+      if (md.pend && convPath() && Date.now() - md.pend.t < 60000) { ms.chats[convPath()] = md.pend.r; msGuardar(); }
+      md.pend = null;
+    }
     if (prepend && prepend.chatId === null && !isHome()) { prepend = null; hideChip(); }
     await checkAwaitLink();
     if (await homeRedirect()) return;
     const got = await processPending();
+    if (got) md.traspaso = true;
     if (!got) maybeContext();
     scheduleCapture(); scheduleLog(); paintBadges(); renderBar();
     clearTimeout(healthT); healthT = setTimeout(() => runHealth(false), 8000);
@@ -1210,7 +1400,7 @@
     foldBlocks();
     await versionNotes();
     onNav();
-    setInterval(() => { if (location.href !== lastHref) onNav(); }, 700);
+    setInterval(() => { if (location.href !== lastHref) onNav(); vigilarModelo(); }, 700);
     setInterval(() => { backLoop(); if (D) renderBar(); }, 15000);
     setTimeout(backLoop, 4000);
     addEventListener('resize', renderBar);

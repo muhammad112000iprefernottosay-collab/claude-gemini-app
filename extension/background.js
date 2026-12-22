@@ -3,7 +3,7 @@
 importScripts('shared.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.1.3';
+const CODIGO = '2.2.0';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };

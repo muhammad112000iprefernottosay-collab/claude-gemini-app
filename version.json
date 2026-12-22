@@ -1,1 +1,1 @@
-{"version": "2.1.3", "notas": "Las actualizaciones ya se aplican enteras solas, sin tener que recargar la extensión a mano."}
+{"version": "2.2.0", "notas": "Modelo y esfuerzo automáticos en Claude: en preguntas concretas usa uno ligero y en trabajos grandes te pregunta."}

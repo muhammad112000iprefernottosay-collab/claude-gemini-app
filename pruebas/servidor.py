@@ -16,6 +16,8 @@ VARIANTES = {
     'claude': {
         'planb': [('data-testid="user-message"', 'data-testid="user-message-v2"'), ('aria-label="Send message"', 'aria-label="Submit"')],
         'roto': [('data-testid="user-message"', 'data-x="m"')],
+        'menub': [("const MENU='A'", "const MENU='B'"), ('data-testid="model-selector-dropdown"', 'data-x="m"')],
+        'menuroto': [("addEventListener(MENU==='B'?'pointerdown':'click',abreMenu)", "addEventListener('nada',abreMenu)")],
     },
     'gemini': {
         'planb': [('<user-query>', '<div data-test-id="user-query-v2">'), ('</user-query>', '</div>')],

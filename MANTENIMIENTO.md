@@ -9,6 +9,8 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   - `piezas.js`: **dónde se buscan las piezas de cada página** (caja de texto, botón de enviar,
     mensajes...). Cada pieza tiene una lista de formas de buscarla, de la más exacta a la más
     general. Casi todos los arreglos se hacen aquí.
+  - `modelos.js`: modelo y esfuerzo automáticos en Claude: `clasificar()` (qué tipo de mensaje es) y el
+    manejo del menú de modelos. Ante la duda nunca se baja el modelo del usuario.
   - `content.js`: la barra, el paso de una IA a otra, la memoria compartida y la **revisión propia**.
   - `background.js`: alarmas, comprobación de versiones y **envío de informes** a GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
@@ -60,6 +62,7 @@ selectores y cambios de código.
    en `FAILS: 0`. **Si falla algo, no publiques**: arregla y repite, o deja el aviso abierto.
    Pasa también `python3 -I pruebas/actualizar.py` (tarda unos 3 minutos; lánzalo en segundo plano):
    instala versiones anteriores y comprueba que se actualizan enteras. También debe dar `FAILS: 0`.
+   Y `python3 -I pruebas/modelos.py` (menú de modelos; unos 2 minutos), también con `FAILS: 0`.
    Mira también alguna captura de `/tmp/puente-capturas` para ver que la barra se ve bien.
 8. Sube la versión (último número +1) en `extension/manifest.json`, en `CODIGO`
    (`extension/background.js`) y en `version.json`, **antes** de pasar las pruebas, con unas
@@ -83,4 +86,15 @@ selectores y cambios de código.
   esos cambios se hablan con él.
 - Nunca añadas nada que envíe mensajes por su cuenta en Claude: sus condiciones no permiten el uso
   automatizado. En Claude la extensión solo escribe y adjunta; el envío lo hace el usuario.
+  Única excepción, ya hecha y que no se amplía: al cambiar el modelo se retiene un instante el Enter que
+  ha pulsado el usuario y se suelta después. Un Enter real suyo = un mensaje como mucho; si no sale,
+  se le avisa y no se reintenta.
 - Nunca pongas llaves, contraseñas ni datos del usuario en el repositorio.
+
+## Avisos de «cambiar modelo y esfuerzo»
+
+En estos informes la estructura de la página se copia con el menú del modelo abierto. Compara los
+textos y roles con lo que buscan `itemsModelo`, `itemsNivel` y `verNiveles` en `modelos.js`, y pon la
+réplica (`MENU` en `pruebas/replicas/claude.html`) como el menú real. Si salen modelos nuevos de una
+familia ya conocida no hay que tocar nada: se elige la versión más alta. Una frase mal clasificada se
+arregla añadiéndola a `pruebas/frases.json` (inventada, nunca copiada de un chat del usuario).

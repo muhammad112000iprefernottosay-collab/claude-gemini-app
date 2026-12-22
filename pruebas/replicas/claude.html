@@ -1,12 +1,38 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>Claude</title>
-<style>body{font-family:sans-serif;margin:0;display:flex;height:100vh}nav{width:230px;background:#f4f3ee;padding:10px;display:flex;flex-direction:column;gap:6px}nav a{display:flex;color:#333}main{flex:1;display:flex;flex-direction:column}header{height:44px;border-bottom:1px solid #ddd;padding:8px}#msgs{flex:1;overflow:auto;padding:20px}fieldset{margin:12px;border:1px solid #ccc;border-radius:16px;min-height:70px}.ProseMirror{min-height:40px;outline:none;white-space:pre-wrap}.att{border:1px solid #999;padding:4px 8px;margin:4px;display:inline-block;border-radius:6px}</style></head>
+<style>body{font-family:sans-serif;margin:0;display:flex;height:100vh}nav{width:230px;background:#f4f3ee;padding:10px;display:flex;flex-direction:column;gap:6px}nav a{display:flex;color:#333}main{flex:1;display:flex;flex-direction:column}header{height:44px;border-bottom:1px solid #ddd;padding:8px}#msgs{flex:1;overflow:auto;padding:20px}fieldset{margin:12px;border:1px solid #ccc;border-radius:16px;min-height:70px}.ProseMirror{min-height:40px;outline:none;white-space:pre-wrap}.menu{position:fixed;right:20px;bottom:110px;background:#fff;border:1px solid #999;border-radius:10px;padding:6px;min-width:220px;outline:none}.menu.sub{right:260px}.menu div{padding:5px 8px}.att{border:1px solid #999;padding:4px 8px;margin:4px;display:inline-block;border-radius:6px}</style></head>
 <body><nav><a href="/new" id="newc"><span class="truncate">Nuevo chat</span></a>
 <a href="/chat/abc"><span class="truncate">Plan running</span></a>
 <a href="/chat/zzz"><span class="truncate">Usage limit reached explicación</span></a>
 <a href="/project/p1"><span class="truncate">Proyecto Viaje</span></a></nav>
 <main><header id="hdr"></header><div id="msgs"></div>
-<fieldset><div id="atts"></div><div class="ProseMirror" contenteditable="true" role="textbox"></div><input type="file" multiple hidden><button aria-label="Send message">↑</button></fieldset></main>
+<fieldset><div id="atts"></div><div class="ProseMirror" contenteditable="true" role="textbox"></div><input type="file" multiple hidden><button id="mbtn" type="button" data-testid="model-selector-dropdown" aria-haspopup="menu" aria-expanded="false"><span><span id="mn"></span> <span id="me"></span></span></button><button type="button" aria-haspopup="menu"><span>Automático</span></button><button aria-label="Send message">↑</button></fieldset></main>
 <script>
+// Menú del modelo, como el de Claude: modelo -> Esfuerzo -> nivel. MENU=A abre con click;
+// MENU=B solo con pointerdown, submenú al pasar el ratón, en inglés y con «More models».
+const MENU='A';
+const TX=MENU==='B'?{ef:'Effort',mas:'More models',n:{bajo:'Low',medio:'Medium',alto:'High',extra:'Extra high',max:'Max'}}:{ef:'Esfuerzo',mas:'Más modelos',n:{bajo:'Bajo',medio:'Medio',alto:'Alto',extra:'Extra alto',max:'Máx.'}};
+let mod=JSON.parse(localStorage.getItem('mod')||'{"m":"Opus 5.5","e":"alto"}');
+const etiqueta=()=>mod.m+' '+mod.e;
+function pinta(){document.getElementById('mn').textContent=mod.m;document.getElementById('me').textContent=TX.n[mod.e];localStorage.setItem('mod',JSON.stringify(mod));}
+window.__pinta=(m,e)=>{mod={m,e};pinta();};
+function cierraMenus(){document.querySelectorAll('.menu').forEach(x=>x.remove());document.getElementById('mbtn').setAttribute('aria-expanded','false');document.querySelector('.ProseMirror').focus();}
+function menu(sub){const d=document.createElement('div');d.className='menu'+(sub?' sub':'');d.setAttribute('role','menu');d.tabIndex=-1;document.body.appendChild(d);d.focus();d.addEventListener('keydown',e=>{if(e.key==='Escape')cierraMenus();});return d;}
+function item(d,html,f,rol,hover){const i=document.createElement('div');i.setAttribute('role',rol||'menuitemradio');i.tabIndex=-1;i.innerHTML=html;if(hover)i.addEventListener('pointermove',f);else if(f)i.addEventListener('click',f);else i.setAttribute('aria-disabled','true');d.appendChild(i);return i;}
+function abreMenu(){
+  if(document.querySelector('.menu')) return cierraMenus();
+  window.__menus=(window.__menus||0)+1;
+  document.getElementById('mbtn').setAttribute('aria-expanded','true');
+  const d=menu(); const pon=m=>()=>{setTimeout(()=>{mod={m,e:'alto'};pinta();},60);cierraMenus();};
+  item(d,'<b>Fable 5.2</b><small>Requiere otro plan</small>',null);
+  const L=[['Opus 5.6','Para lo más difícil'],['Opus 5.5','Para trabajos complejos'],['Sonnet 5.6','Para el día a día'],['Haiku 5.5','El más rápido']];
+  for(const [m,t] of (MENU==='B'?L.slice(2):L)) item(d,`<div>${m}</div><div>${t}</div>`,pon(m));
+  const sub=f=>()=>{if(document.querySelector('.menu.sub'))return;f(menu(true));};
+  item(d,`<span>${TX.ef}</span> <span>${TX.n[mod.e]}</span>`,sub(s=>{for(const k of Object.keys(TX.n)){if(k==='extra'&&mod.m.startsWith('Haiku'))continue;item(s,`<div>${TX.n[k]}${k==='alto'?' <small>Predeterminado</small>':''}</div>`,()=>{mod.e=k;pinta();cierraMenus();});}}),'menuitem',MENU==='B');
+  item(d,TX.mas,sub(s=>{for(const m of ['Opus 5.6','Opus 5.5','Opus 5','Sonnet 5.5'])item(s,m,pon(m));}),'menuitem',MENU==='B');
+}
+document.getElementById('mbtn').addEventListener(MENU==='B'?'pointerdown':'click',abreMenu);
+document.addEventListener('pointerdown',e=>{if(document.querySelector('.menu')&&!e.target.closest('.menu,#mbtn'))cierraMenus();});
+pinta();
 const canned = {'/chat/abc':[
  ['u','Hola, me llamo Marcos y quiero un plan para correr por la montaña.'],
  ['a','¡Claro, Marcos! Empezamos con 3 salidas por semana.\n\nRecordar: Le gusta correr por la montaña'],
@@ -32,7 +58,7 @@ inp.addEventListener('change',async()=>{for(const f of inp.files){const t=await 
 ed.addEventListener('paste',e=>{e.preventDefault();const t=e.clipboardData.getData('text/plain');if(t.length>3000){const d=document.createElement('div');d.className='att';d.textContent='PASTED';document.getElementById('atts').appendChild(d);window.__att.push({name:'PASTED',text:t});}else document.execCommand('insertText',false,t);});
 function send(){
   const t=ed.innerText.trim(); if(!t && !window.__att.length) return;
-  const sent=JSON.parse(localStorage.getItem('claudeSent')||'[]'); sent.push({t,att:window.__att.map(a=>a.name)}); localStorage.setItem('claudeSent',JSON.stringify(sent));
+  const sent=JSON.parse(localStorage.getItem('claudeSent')||'[]'); sent.push({t,att:window.__att.map(a=>a.name),m:etiqueta()}); localStorage.setItem('claudeSent',JSON.stringify(sent));
   if(!P().startsWith('/chat/')){history.pushState({},'','/chat/new'+sent.length);}
   const c=load(); c.push(['u',t,window.__att.map(a=>a.name).join(', ')]); save(c);
   ed.innerText=''; window.__att=[]; document.getElementById('atts').innerHTML=''; draw();

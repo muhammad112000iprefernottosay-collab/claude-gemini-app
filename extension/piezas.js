@@ -43,6 +43,16 @@ const PIEZAS = (() => {
   }
   const zonaGrande = biggestEditable;
   Object.defineProperty(zonaGrande, 'name', { value: 'la zona de escribir más grande' });
+  // El botón del modelo se reconoce por su texto («Opus 5.5 Alto»)
+  function botonModelo() {
+    const ed = one('composer'); let p = ed && ed.parentElement;
+    for (let k = 0; k < 8 && p; k++, p = p.parentElement) {
+      const b = [...p.querySelectorAll('button')].find(x => !mine(x) && visible(x) && /^\s*(claude\s+)?(haiku|sonnet|opus|fable|mythos)\b/i.test(x.innerText || ''));
+      if (b) return b;
+    }
+    return null;
+  }
+  Object.defineProperty(botonModelo, 'name', { value: 'botón con el nombre del modelo junto a la caja' });
   const SEND_RE = /\b(send|enviar|submit)\b/i;
   const STOP_RE = /\b(stop|detener|parar)\b/i;
 
@@ -54,6 +64,7 @@ const PIEZAS = (() => {
       stop: ['button[aria-label*="Stop" i], button[aria-label*="Detener" i], button[data-testid="stop-button"]', nearComposer(STOP_RE, 'botón «detener» junto a la caja')],
       user: ['[data-testid="user-message"]', '[data-testid*="user-message" i]', '[data-testid*="user" i][data-testid*="message" i]'],
       ai: ['.font-claude-response, .font-claude-message', '[data-testid*="assistant-message" i]', '[class*="claude-response" i], [class*="claude-message" i]'],
+      model: ['button[data-testid="model-selector-dropdown"]', 'button[data-testid*="model" i]', botonModelo],
       fileInput: ['input[type="file"]'],
       chatLink: ['a[href^="/chat/"]']
     },
