@@ -3,7 +3,7 @@
 importScripts('shared.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.3.2';
+const CODIGO = '2.4.0';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
@@ -12,6 +12,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   (async () => {
     try {
       if (msg.type === 'codigo') {
+        if (sender.tab) maximizar(sender.tab.windowId);
         sendResponse({ ok: true, codigo: CODIGO });
       } else if (msg.type === 'limit') {
         const { limits = {} } = await chrome.storage.local.get('limits');
@@ -95,6 +96,25 @@ chrome.runtime.onInstalled.addListener(async () => {
   } catch (e) {}
 });
 chrome.runtime.onStartup.addListener(schedule);
+
+// La app se abre con la ventana maximizada (la barra de tareas sigue viéndose). Solo una vez cada
+// vez que se abre: si después la haces pequeña, se queda pequeña.
+let maximizada = false;
+async function maximizar(id) {
+  if (maximizada || id == null) return;
+  maximizada = true;
+  try {
+    if ((await chrome.storage.session.get('maximizada')).maximizada) return;
+    await chrome.storage.session.set({ maximizada: true });
+    await chrome.windows.update(id, { state: 'maximized' });
+  } catch (e) {}
+}
+chrome.runtime.onStartup.addListener(async () => {
+  try {
+    const [v] = await chrome.windows.getAll({ windowTypes: ['normal', 'app', 'popup'] });
+    if (v) await maximizar(v.id);
+  } catch (e) {}
+});
 
 /* =================== Informes de la revisión propia =================== */
 // Se mandan como «issue» a un repositorio PRIVADO tuyo con una llave que solo permite crear

@@ -187,7 +187,7 @@ function Leer-Marca {
 
 function Abrir-App([string]$chrome, [string]$perfilArg) {
   # Modo app: ventana propia, sin pestañas, sin barra de direcciones y sin barra de Chrome
-  Start-Process -FilePath $chrome -ArgumentList @($perfilArg, "--app=$Inicio", '--no-first-run', '--no-default-browser-check')
+  Start-Process -FilePath $chrome -ArgumentList @($perfilArg, "--app=$Inicio", '--start-maximized', '--no-first-run', '--no-default-browser-check')
 }
 
 try {
