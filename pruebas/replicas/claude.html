@@ -5,9 +5,10 @@
 <a href="/chat/zzz"><span class="truncate">Usage limit reached explicación</span></a>
 <a href="/project/p1"><span class="truncate">Proyecto Viaje</span></a></nav>
 <main><header id="hdr"></header><div id="msgs"></div>
-<fieldset><div id="atts"></div><div class="ProseMirror" contenteditable="true" role="textbox"></div><input type="file" multiple hidden><button id="mbtn" type="button" data-testid="model-selector-dropdown" aria-haspopup="menu" aria-expanded="false"><span><span id="mn"></span> <span id="me"></span></span></button><button type="button" aria-haspopup="menu"><span>Automático</span></button><button aria-label="Send message">↑</button></fieldset></main>
+<div id="zona"><fieldset><div id="atts"></div><div class="ProseMirror" contenteditable="true" role="textbox"></div><input type="file" multiple hidden><button aria-label="Send message">↑</button></fieldset><div style="display:flex;justify-content:flex-end;gap:6px;margin:0 12px 10px"><button id="mbtn" type="button" data-testid="model-selector-dropdown" aria-haspopup="menu" aria-expanded="false"><span><span id="mn"></span> <span id="me"></span></span></button><button type="button" aria-haspopup="menu"><span>Automático</span></button></div></div></main>
 <script>
 // Menú del modelo, como el de Claude: modelo -> Esfuerzo -> nivel. MENU=A abre con click;
+// MENU=C: modelos y esfuerzos en listas que salen al pasar el ratón (como lo describe el usuario).
 // MENU=B solo con pointerdown, submenú al pasar el ratón, en inglés y con «More models».
 const MENU='A';
 const TX=MENU==='B'?{ef:'Effort',mas:'More models',n:{bajo:'Low',medio:'Medium',alto:'High',extra:'Extra high',max:'Max'}}:{ef:'Esfuerzo',mas:'Más modelos',n:{bajo:'Bajo',medio:'Medio',alto:'Alto',extra:'Extra alto',max:'Máx.'}};
@@ -22,7 +23,13 @@ function abreMenu(){
   if(document.querySelector('.menu')) return cierraMenus();
   window.__menus=(window.__menus||0)+1;
   document.getElementById('mbtn').setAttribute('aria-expanded','true');
-  const d=menu(); const pon=m=>()=>{setTimeout(()=>{mod={m,e:'alto'};pinta();},60);cierraMenus();};
+  const d=menu(); const pon=m=>()=>{setTimeout(()=>{mod={m,e:'medio'};pinta();},60);cierraMenus();};
+  if(MENU==='C'){
+    const lista=(tx,f)=>{const i=item(d,tx,()=>{document.querySelectorAll('.menu.sub').forEach(x=>x.remove());f(menu(true));},'menuitem',true);i.setAttribute('aria-haspopup','menu');};
+    lista(`<div>${mod.m}</div><div>Modelo</div>`,s=>{for(const m of ['Opus 5.6','Opus 5.5','Opus 5','Sonnet 5.6','Sonnet 5.5','Haiku 5.5'])item(s,m,pon(m));});
+    lista(`<span>${TX.ef}</span> <span>${TX.n[mod.e]}</span>`,s=>{for(const k of Object.keys(TX.n))item(s,TX.n[k],()=>{mod.e=k;pinta();cierraMenus();});});
+    return;
+  }
   item(d,'<b>Fable 5.2</b><small>Requiere otro plan</small>',null);
   const L=[['Opus 5.6','Para lo más difícil'],['Opus 5.5','Para trabajos complejos'],['Sonnet 5.6','Para el día a día'],['Haiku 5.5','El más rápido']];
   for(const [m,t] of (MENU==='B'?L.slice(2):L)) item(d,`<div>${m}</div><div>${t}</div>`,pon(m));

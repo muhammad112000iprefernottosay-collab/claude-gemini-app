@@ -1,8 +1,8 @@
-// Modelo y esfuerzo automáticos en Claude.
-//  - clasificar(): decide, aquí mismo y sin gastar uso, si un mensaje es una pregunta concreta
-//    («puntual» o «sencilla»), un trabajo grande («grande») o no está claro («duda»).
-//  - leer()/poner(): leen y cambian el modelo y el esfuerzo con el propio menú de Claude.
-// Regla de oro: ante la duda NO se baja el modelo del usuario.
+// Modelo y esfuerzo en Claude.
+//  - clasificar(): decide, aquí mismo y sin gastar uso, qué tipo de mensaje se está escribiendo. Solo
+//    sirve para RECOMENDAR: nunca cambia el modelo ni envía nada.
+//  - leer()/poner(): leen y cambian el modelo y el esfuerzo con el propio menú de Claude. poner() solo
+//    se llama cuando el usuario pulsa una casilla del selector rápido o la recomendación.
 const MODELOS = (() => {
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -51,23 +51,25 @@ const MODELOS = (() => {
   function clasificar(texto, { enPuntual = false } = {}) {
     const crudo = String(texto || '').trim();
     const t = normal(crudo);
-    if (!t) return 'duda';
+    if (!t) return '';
+    if (/^(hola|buenas|hey|ey|gracias|ok|vale|perfecto|genial|hi|hello|thanks|que tal|buenos dias|buenas (tardes|noches))[\s!.?]*$/.test(t)) return enPuntual ? 'sigue' : 'puntual';
     const palabras = t.split(' ').length;
     let n = t.replace(SALUDO, '').trim();
     const dato = DATO.test(n), facil = SENCILLA.test(n);
     // «quién creó…», «cuándo se empezó a construir…»: preguntan un dato aunque salga un verbo de hacer
     const preguntaDato = dato && /^(y )?(quien|cuando|donde|en que|who|when|where)\b/.test(n) && palabras <= 16 && !/\b(y|and)\b.{0,20}\b(haz|crea|escribe|investiga|analiza|disena|programa|explica)\w*/.test(n);
     if (!preguntaDato && GRANDE.test(n)) return 'grande';
-    if (/```|https?:\/\//.test(crudo) || crudo.length > 260 || crudo.split('\n').filter(l => l.trim()).length > 2) return 'duda';
-    if (DELICADO.test(n)) return 'duda';
-    if (!preguntaDato && HACER.test(n)) return 'duda';
+    if (/```/.test(crudo) || crudo.length > 1200) return 'grande';
+    if (DELICADO.test(n)) return 'delicado';
+    if (/https?:\/\//.test(crudo) || crudo.length > 260 || crudo.split('\n').filter(l => l.trim()).length > 2) return 'normal';
+    if (!preguntaDato && HACER.test(n)) return 'normal';
     if (enPuntual && palabras <= 10 && SEGUIR.test(t) && !/\b(mi|me|yo|conviene|deberia|recomiend\w*|opinas|crees)\b/.test(n)) return 'sigue';
-    if (palabras > 24 || (n.match(/\?/g) || []).length > 1) return 'duda';
-    if (!/^(traduce|translate)/.test(n) && PERSONAL.test(n.replace(/^(y )?donde esta\b/, 'donde'))) return 'duda';
+    if (palabras > 24 || (n.match(/\?/g) || []).length > 1) return 'normal';
+    if (!/^(traduce|translate)/.test(n) && PERSONAL.test(n.replace(/^(y )?donde esta\b/, 'donde'))) return 'normal';
     if (CUENTA.test(n) && palabras <= 14) return 'sencilla';
     if (facil && palabras <= 18) return 'sencilla';
-    if (dato && palabras <= 18) return /\b(mejor|mejores|peor|peores|best|worst)\b/.test(n) && !/\b(1[89]|20)\d\d\b/.test(n) ? 'duda' : 'puntual';
-    return 'duda';
+    if (dato && palabras <= 18) return /\b(mejor|mejores|peor|peores|best|worst)\b/.test(n) && !/\b(1[89]|20)\d\d\b/.test(n) ? 'normal' : 'puntual';
+    return 'normal';
   }
 
   /* ---------- Leer el modelo puesto ---------- */
@@ -98,11 +100,6 @@ const MODELOS = (() => {
   }
   const clave = x => x ? `${x.fam} ${x.ver} ${x.niv || '-'}` : '';
   const texto = x => x ? x.nombre + (x.niv ? ' · ' + NIVEL_NOMBRE[x.niv] : '') : '';
-  // ¿a gasta menos que b?
-  const menor = (a, b) => {
-    const fa = FAM.indexOf(a.fam), fb = FAM.indexOf(b.fam);
-    return fa !== fb ? fa < fb : NIVEL.indexOf(a.niv) < NIVEL.indexOf(b.niv || 'alto');
-  };
 
   /* ---------- Cambiarlo con el menú de Claude ---------- */
   const MENU = '[role="menu"], [role="listbox"], [role="dialog"], [data-radix-popper-content-wrapper], [data-base-ui-portal]';
@@ -146,7 +143,8 @@ const MODELOS = (() => {
     }
   }
   async function pulsar(el) { el.click(); await sleep(30); }
-  const itemsModelo = () => items().map(el => ({ el, m: modeloDe(rotulo(el)) })).filter(x => x.m && !nivelDe(x.m.resto.replace(/^[\s·•,:-]+/, '')));
+  const esSub = el => el.hasAttribute('aria-haspopup');
+  const itemsModelo = () => items().filter(el => !esSub(el)).map(el => ({ el, m: modeloDe(rotulo(el)) })).filter(x => x.m && !nivelDe(x.m.resto.replace(/^[\s·•,:-]+/, '')));
   const itemsNivel = () => items().map(el => ({ el, niv: nivelDe(rotulo(el)) })).filter(x => x.niv && !/^(effort|esfuerzo)/.test(normal(rotulo(x.el))));
   const num = v => v.split('.').reduce((a, n, i) => a + (+n || 0) / 100 ** i, 0);
   function elegirModelo(q) {
@@ -164,9 +162,24 @@ const MODELOS = (() => {
     it.focus(); tecla(it, 'ArrowRight');
     return !!(await espera(listo, 400));
   }
+  const RE_ESF = /^(effort|esfuerzo)/, RE_MAS = /^(more models|mas modelos|otros modelos|all models|todos los modelos|modelos?\b|models?\b)/;
+  // Despliega las listas de modelos escondidas hasta que se cumpla listo()
+  async function verModelos(listo) {
+    if (listo()) return true;
+    if (await abrirSub(RE_MAS, listo)) return true;
+    for (const it of items().filter(el => esSub(el) && !RE_ESF.test(normal(rotulo(el))) && !RE_MAS.test(normal(rotulo(el))))) {
+      const t = normal(rotulo(it));
+      if (await abrirSub({ test: x => x === t }, listo)) return true;
+    }
+    return !!listo();
+  }
+  // Lo que se ha visto en el menú: { modelos: [nombres], niveles: { nombre: [...] } }
+  let visto = { modelos: [], niveles: {} };
+  const apuntaModelos = () => { visto.modelos = [...new Set(visto.modelos.concat(itemsModelo().map(x => x.m.nombre)))]; };
+  const apuntaNiveles = () => { const a = leer(), n = itemsNivel().map(x => x.niv); if (a && n.length > 1) visto.niveles[a.nombre] = [...new Set(n)]; };
   async function verNiveles() {
     if (itemsNivel().length > 1) return true;
-    return abrirSub(/^(effort|esfuerzo)/, () => itemsNivel().length > 1);
+    return abrirSub(RE_ESF, () => itemsNivel().length > 1);
   }
 
   let ocupado = false, foto = '';
@@ -179,7 +192,7 @@ const MODELOS = (() => {
   }
   async function conMenu(f) {
     if (ocupado) return { ok: false, motivo: 'ocupado' };
-    ocupado = true; foto = '';
+    ocupado = true; foto = ''; visto = { modelos: [], niveles: {} };
     previos = new Set([...document.querySelectorAll(MENU)].filter(m => PIEZAS.visible(m)));
     const destapar = tapar();
     try { return await f(); }
@@ -193,9 +206,10 @@ const MODELOS = (() => {
       let a = leer(); if (!a) return fallo('no encuentro el botón del modelo');
       if (a.fam !== q.fam || (q.ver && a.ver !== q.ver)) {
         if (!await abrir()) return fallo('no se abre el menú del modelo');
-        let x = elegirModelo(q);
-        if (!x) { await abrirSub(/^(more models|mas modelos|otros modelos)/, () => elegirModelo(q)); x = elegirModelo(q); }
-        if (!x) return fallo('no encuentro ' + q.fam + ' en el menú');
+        await verModelos(() => elegirModelo(q));
+        apuntaModelos();
+        const x = elegirModelo(q);
+        if (!x) return { ...fallo('no encuentro ' + q.fam + ' ' + (q.ver || '') + ' en el menú'), falta: true };
         const quiero = x.m;
         await pulsar(x.el);
         if (!await espera(() => { a = leer(); return a && a.fam === quiero.fam && a.ver === quiero.ver; }, 1500)) return fallo('he elegido el modelo y no ha cambiado');
@@ -203,7 +217,7 @@ const MODELOS = (() => {
       if (q.niv && a.niv !== q.niv) {
         if (!await abrir()) return fallo('no se abre el menú del modelo');
         if (!await verNiveles()) return fallo('no encuentro los niveles de esfuerzo');
-        const hay = itemsNivel();
+        const hay = itemsNivel(); apuntaNiveles();
         // Si ese nivel no existe en este modelo, el más cercano por debajo
         let niv = q.niv; while (niv && !hay.some(h => h.niv === niv)) niv = NIVEL[NIVEL.indexOf(niv) - 1];
         if (!niv) return fallo('no está el esfuerzo ' + q.niv);
@@ -214,16 +228,18 @@ const MODELOS = (() => {
       return { ok: true, ahora: a };
     });
   }
-  // Solo mira qué hay en el menú, sin cambiar nada (botón «Probar» de Ajustes)
+  // Lee la lista completa de modelos, sin cambiar nada (botón «Ver más modelos»)
   function mirar() {
     return conMenu(async () => {
-      const a = leer(); if (!a) return fallo('no encuentro el botón del modelo');
+      if (!leer()) return fallo('no encuentro el botón del modelo');
       if (!await abrir()) return fallo('no se abre el menú del modelo');
-      const modelos = itemsModelo().map(x => x.m.nombre);
-      if (!modelos.length) return fallo('no reconozco los modelos del menú');
-      if (!await verNiveles()) return { ...fallo('no encuentro los niveles de esfuerzo'), modelos };
-      return { ok: true, ahora: a, modelos, niveles: itemsNivel().map(x => x.niv) };
+      await sleep(60); const n = itemsModelo().length;
+      await verModelos(() => itemsModelo().length > n);
+      apuntaModelos();
+      return visto.modelos.length ? { ok: true } : fallo('no reconozco los modelos del menú');
     });
   }
-  return { clasificar, normal, leer, poner, mirar, clave, texto, menor, NIVEL_NOMBRE, get ocupado() { return ocupado; }, get foto() { return foto; } };
+  // Abre el menú normal de Claude, a la vista
+  const abrirNormal = () => { previos = new Set(); return abrir(); };
+  return { clasificar, normal, leer, poner, mirar, abrirNormal, modeloDe, clave, texto, FAM, NIVEL, num, NIVEL_NOMBRE, get ocupado() { return ocupado; }, get foto() { return foto; }, get visto() { return visto; } };
 })();

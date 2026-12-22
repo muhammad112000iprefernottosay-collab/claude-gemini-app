@@ -17,6 +17,7 @@ VARIANTES = {
         'planb': [('data-testid="user-message"', 'data-testid="user-message-v2"'), ('aria-label="Send message"', 'aria-label="Submit"')],
         'roto': [('data-testid="user-message"', 'data-x="m"')],
         'menub': [("const MENU='A'", "const MENU='B'"), ('data-testid="model-selector-dropdown"', 'data-x="m"')],
+        'menuc': [("const MENU='A'", "const MENU='C'")],
         'menuroto': [("addEventListener(MENU==='B'?'pointerdown':'click',abreMenu)", "addEventListener('nada',abreMenu)")],
     },
     'gemini': {

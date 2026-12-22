@@ -8,7 +8,7 @@ const PUENTE = (() => {
   const MARK = '⟦Puente⟧';
   const END = '⟦/Puente⟧';
   const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
-  const DEF = { mode: 'auto', ctx: true, capture: true, back: true, countdown: 5, barPos: null, barMin: false, lastVer: '', autoModelo: true, askGrande: true, updToast: '' };
+  const DEF = { mode: 'auto', ctx: true, capture: true, back: true, countdown: 5, barPos: null, barMin: false, lastVer: '', recomendar: true, selector: true, updToast: '' };
   const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away'];
   const norm = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.;,:!¡¿?\s]+$/g, '').trim();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);

@@ -9,8 +9,8 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   - `piezas.js`: **dónde se buscan las piezas de cada página** (caja de texto, botón de enviar,
     mensajes...). Cada pieza tiene una lista de formas de buscarla, de la más exacta a la más
     general. Casi todos los arreglos se hacen aquí.
-  - `modelos.js`: modelo y esfuerzo automáticos en Claude: `clasificar()` (qué tipo de mensaje es) y el
-    manejo del menú de modelos. Ante la duda nunca se baja el modelo del usuario.
+  - `modelos.js`: `clasificar()` (qué tipo de mensaje es, solo para recomendar modelo) y el manejo del menú
+    de modelos. El modelo solo cambia cuando el usuario pulsa una casilla o la recomendación.
   - `content.js`: la barra, el paso de una IA a otra, la memoria compartida y la **revisión propia**.
   - `background.js`: alarmas, comprobación de versiones y **envío de informes** a GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
@@ -86,9 +86,7 @@ selectores y cambios de código.
   esos cambios se hablan con él.
 - Nunca añadas nada que envíe mensajes por su cuenta en Claude: sus condiciones no permiten el uso
   automatizado. En Claude la extensión solo escribe y adjunta; el envío lo hace el usuario.
-  Única excepción, ya hecha y que no se amplía: al cambiar el modelo se retiene un instante el Enter que
-  ha pulsado el usuario y se suelta después. Un Enter real suyo = un mensaje como mucho; si no sale,
-  se le avisa y no se reintenta.
+  Sin excepciones: no se retiene el Enter ni se pulsa «enviar» en Claude.
 - Nunca pongas llaves, contraseñas ni datos del usuario en el repositorio.
 
 ## Avisos de «cambiar modelo y esfuerzo»

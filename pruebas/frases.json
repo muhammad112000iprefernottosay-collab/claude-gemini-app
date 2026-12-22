@@ -1,9 +1,92 @@
 {
- "puntual": ["dime la capital d francia", "capital de francia", "cual fue el goty del 2005", "¿Cuál es la capital de Francia?", "quien creo minecraft", "quién escribió el quijote?", "cuando se empezo a construir la sagrada familia", "cuantos habitantes tiene madrid", "en q año salio gta san andreas", "oye bro cuanto mide el everest", "como se dice manzana en ingles", "donde esta el machu picchu", "que significa ubicuo", "cual fue el mejor juego del 2005 segun los game awards", "who won the 2010 world cup", "how tall is the eiffel tower", "q moneda usan en japon", "sabes cuantos goles metio messi en 2012?", "de que pais es shakira"],
- "sencilla": ["que es un agujero negro", "cuanto es 3847*2938", "explicame que es la inflacion", "traduce al ingles: me voy a la playa mañana", "diferencia entre ram y rom", "por que el cielo es azul", "porq el mar es salado", "15% de 340", "como funciona un motor electrico"],
- "grande": ["quiero crear un videojuego", "creame un videojuego de plataformas", "hazme una web para mi negocio", "investiga la historia de los goty y como han cambiado", "hazme una investigacion sobre el cambio climatico", "dime la capital de francia y hazme una presentacion sobre ella", "escribe un ensayo sobre la guerra civil", "programa un bot de discord", "analiza las ventas de nintendo en los ultimos 10 años", "build me a landing page", "necesito diseñar un logo", "como puedo crear un videojuego", "vale ahora implementa lo del selector", "quien creo minecraft y haz un juego parecido"],
- "duda|grande": ["cual es el mejor movil", "que movil me recomiendas", "cuantas pastillas de ibuprofeno puedo tomar", "que es la depresion", "cual es la dosis maxima de paracetamol", "arregla este codigo", "mejora este texto", "que harias tu en mi lugar", "cuanto deberia pedir de sueldo", "ideas para un regalo", "hola", "cuando deberia vender mis acciones", "cual es el error de esto", "me ha dejado mi novia", "sigue", "resume este articulo https://example.com/x", "cual es la capital de francia? y la de italia? y cuantos habitantes tienen? y que comen?", "necesito ayuda", "que multa ponen por aparcar mal", "dame un plan de entrenamiento", "que opinas de la ia", "cual es mi memoria guardada"],
- "sigue|puntual|sencilla@p": ["y la de italia?", "vale gracias", "y en 2006?", "seguro?", "cual es la capital de italia"],
- "grande@p": ["vale ahora hazme un videojuego sobre eso", "y escribeme un informe sobre francia"],
- "duda@p": ["y a mi cual me conviene mas"]
+ "puntual": [
+  "dime la capital d francia",
+  "capital de francia",
+  "cual fue el goty del 2005",
+  "¿Cuál es la capital de Francia?",
+  "quien creo minecraft",
+  "quién escribió el quijote?",
+  "cuando se empezo a construir la sagrada familia",
+  "cuantos habitantes tiene madrid",
+  "en q año salio gta san andreas",
+  "oye bro cuanto mide el everest",
+  "como se dice manzana en ingles",
+  "donde esta el machu picchu",
+  "que significa ubicuo",
+  "cual fue el mejor juego del 2005 segun los game awards",
+  "who won the 2010 world cup",
+  "how tall is the eiffel tower",
+  "q moneda usan en japon",
+  "sabes cuantos goles metio messi en 2012?",
+  "de que pais es shakira",
+  "hola",
+  "en q año se fundo monster",
+  "cuanto dinero tiene elon musk"
+ ],
+ "sencilla": [
+  "que es un agujero negro",
+  "cuanto es 3847*2938",
+  "explicame que es la inflacion",
+  "traduce al ingles: me voy a la playa mañana",
+  "diferencia entre ram y rom",
+  "por que el cielo es azul",
+  "porq el mar es salado",
+  "15% de 340",
+  "como funciona un motor electrico"
+ ],
+ "grande": [
+  "quiero crear un videojuego",
+  "creame un videojuego de plataformas",
+  "hazme una web para mi negocio",
+  "investiga la historia de los goty y como han cambiado",
+  "hazme una investigacion sobre el cambio climatico",
+  "dime la capital de francia y hazme una presentacion sobre ella",
+  "escribe un ensayo sobre la guerra civil",
+  "programa un bot de discord",
+  "analiza las ventas de nintendo en los ultimos 10 años",
+  "build me a landing page",
+  "necesito diseñar un logo",
+  "como puedo crear un videojuego",
+  "vale ahora implementa lo del selector",
+  "quien creo minecraft y haz un juego parecido"
+ ],
+ "sigue|puntual|sencilla@p": [
+  "y la de italia?",
+  "vale gracias",
+  "y en 2006?",
+  "seguro?",
+  "cual es la capital de italia"
+ ],
+ "grande@p": [
+  "vale ahora hazme un videojuego sobre eso",
+  "y escribeme un informe sobre francia"
+ ],
+ "delicado": [
+  "cuantas pastillas de ibuprofeno puedo tomar",
+  "que es la depresion",
+  "cual es la dosis maxima de paracetamol",
+  "cuando deberia vender mis acciones",
+  "que multa ponen por aparcar mal"
+ ],
+ "normal": [
+  "cual es el mejor movil",
+  "que movil me recomiendas",
+  "arregla este codigo",
+  "mejora este texto",
+  "que harias tu en mi lugar",
+  "cuanto deberia pedir de sueldo",
+  "ideas para un regalo",
+  "cual es el error de esto",
+  "me ha dejado mi novia",
+  "sigue",
+  "resume este articulo https://example.com/x",
+  "cual es la capital de francia? y la de italia? y cuantos habitantes tienen? y que comen?",
+  "necesito ayuda",
+  "dame un plan de entrenamiento",
+  "que opinas de la ia",
+  "cual es mi memoria guardada"
+ ],
+ "normal@p": [
+  "y a mi cual me conviene mas"
+ ]
 }
