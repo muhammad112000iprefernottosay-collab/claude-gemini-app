@@ -544,7 +544,7 @@
   /* =================== Modelo y esfuerzo en Claude: recomendación y selector rápido =================== */
   // La recomendación solo se enseña. El modelo cambia únicamente cuando el usuario pulsa una casilla
   // del selector o la propia recomendación. Aquí no se toca nunca el Enter ni el botón de enviar.
-  const META = { puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'medio' }, normal: { fam: 'sonnet', niv: 'medio' }, delicado: { fam: 'opus', niv: 'alto' } };
+  const META = { puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'medio' }, normal: { fam: 'sonnet', niv: 'medio' }, delicado: { fam: 'opus', niv: 'alto' }, grande: { fam: 'opus', niv: 'extra' } };
   const DE_SERIE = ['Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Haiku 5.5'];
   const mayus = t => t[0].toUpperCase() + t.slice(1);
   let menuVisto = { modelos: [], niveles: {}, t: 0 };
@@ -563,7 +563,7 @@
     return [...n].map(x => MODELOS.modeloDe(x)).filter(Boolean).sort((x, y) => MODELOS.FAM.indexOf(y.fam) - MODELOS.FAM.indexOf(x.fam) || MODELOS.num(y.ver) - MODELOS.num(x.ver));
   }
   const nuevoDe = fam => listaModelos().find(m => m.fam === fam);
-  // Qué recomendar para lo que hay escrito: { elige: true } en trabajos grandes, { fam, niv, nombre, puesto } en el resto
+  // Qué recomendar para lo que hay escrito. Siempre un modelo y un esfuerzo concretos: { fam, niv, nombre, puesto }
   function recomendacion() {
     if (SITE !== 'claude' || !D || !D.cfg.recomendar) return null;
     const txt = composerText(findComposer()); if (!txt || txt.startsWith('/')) return null;
@@ -572,7 +572,6 @@
     if (md.ruta !== path()) { if (!(md.nuevo && convPath() && Date.now() - md.t < 60000)) md.ultimo = ''; md.ruta = path(); md.nuevo = false; }
     let tipo = MODELOS.clasificar(txt, { enPuntual: md.ultimo === 'puntual' });
     if (!tipo) return null;
-    if (tipo === 'grande') return { tipo, elige: true };
     if (tipo === 'sigue') tipo = 'puntual';
     if (md.adjunto && (tipo === 'puntual' || tipo === 'sencilla')) tipo = 'normal';
     const q = META[tipo], m = a.fam === q.fam ? a : nuevoDe(q.fam); if (!m) return null;
@@ -589,8 +588,7 @@
     const el = $('rec'); if (!el || SITE !== 'claude') return;
     const c = !$('sel').hidden || !$('panel').hidden ? null : recomendacion(), caja = c && cajaEscribir();
     if (!c || !caja) { el.hidden = true; return; }
-    const html = c.elige ? '<span>Trabajo grande:</span> <b>elige tú el modelo</b>'
-      : c.puesto ? `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <i>✓ ya puesto</i>`
+    const html = c.puesto ? `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <i>✓ ya puesto</i>`
       : `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <u>Poner</u>`;
     if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
     el.disabled = !!c.puesto;
@@ -639,7 +637,7 @@
       return MODELOS.leer() || {};
     };
     const pinta = selPinta = () => {
-      const a = marcado(), rec = recomendacion(), re = rec && !rec.elige ? rec : {}, hay = menuVisto.niveles[a.nombre];
+      const a = marcado(), re = recomendacion() || {}, hay = menuVisto.niveles[a.nombre];
       const bot = (attr, txt, on, m) => `<button class="c${on ? ' on' : ''}${m ? ' re' : ''}" ${attr} aria-pressed="${!!on}"${m ? ' title="Recomendado"' : ''}>${esc(txt)}</button>`;
       el.innerHTML = '<div class="st">Modelo</div><div class="fi">' + listaModelos().map(m => bot(`data-m="${esc(m.fam)}|${esc(m.ver)}"`, m.nombre, m.nombre === a.nombre, m.nombre === re.nombre)).join('') +
         '</div><div class="st">Esfuerzo</div><div class="fi">' + MODELOS.NIVEL.filter(n => !hay || hay.includes(n)).map(n => bot(`data-n="${n}"`, MODELOS.NIVEL_NOMBRE[n], n === a.niv, n === re.niv)).join('') + '</div>' +
@@ -684,7 +682,7 @@
     let recT = 0;
     document.addEventListener('input', () => { clearTimeout(recT); recT = setTimeout(pintarRec, 250); }, true);
     addEventListener('resize', () => { cerrarSel(); pintarRec(); });
-    $('rec').onclick = () => { const c = recomendacion(); if (!c || c.puesto) return; if (c.elige) abrirSel(); else ponerModelo({ fam: c.fam, ver: c.ver, niv: c.niv }); };
+    $('rec').onclick = () => { const c = recomendacion(); if (!c || c.puesto) return; ponerModelo({ fam: c.fam, ver: c.ver, niv: c.niv }); };
     let antes = '';
     setInterval(() => {
       // Al vaciarse la caja (mensaje enviado) se recuerda de qué tipo era, para los «¿y la de Italia?»

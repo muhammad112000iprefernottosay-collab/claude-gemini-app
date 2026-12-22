@@ -48,14 +48,14 @@ async def main():
         await ir(N, 'Opus 5.6')
         check(not await page.locator(REC).is_visible(), 'sin texto no hay recomendación')
         for t, q in [('en q año se fundo monster', 'Haiku 5.5 · Bajo'), ('que es un agujero negro', 'Sonnet 5.6 · Medio'), ('cual es el mejor movil', 'Sonnet 5.6 · Medio'),
-                     ('cuantas pastillas de ibuprofeno puedo tomar', 'Opus 5.6 · Alto'), ('quiero crear un videojuego', 'elige tú el modelo'), ('investiga la historia de monster', 'elige tú el modelo')]:
+                     ('cuantas pastillas de ibuprofeno puedo tomar', 'Opus 5.6 · Alto'), ('quiero crear un videojuego', 'Opus 5.6 · Extra alto'), ('investiga la historia de monster', 'Opus 5.6 · Extra alto')]:
             v = await escribe(t); check(q in v, f'recomienda «{t}» -> {v}')
         await escribe('dime la capital d francia'); await page.screenshot(path=CAPT + '/m01_recomendacion.png')
         check(await puesto() == 'Opus 5.6 alto' and await page.evaluate("window.__menus||0") == 0, 'recomendar no toca el menú ni el modelo')
         n = len(await sent()); await page.keyboard.press('Enter'); await page.wait_for_timeout(900); s = (await sent())[n:]
         check([(x['t'], x['m']) for x in s] == [('dime la capital d francia', 'Opus 5.6 alto')], f'un Enter = enviado, con el modelo que había {s}')
         check('Haiku 5.5 · Bajo' in await escribe('y la de italia?'), 'la pregunta que sigue también se recomienda rápida')
-        for t, q in [('dame un plan de entrenamiento', 'Sonnet 5.6 · Medio'), ('cuantos años tiene messi', 'Haiku 5.5 · Bajo'), ('ahora hazme una web', 'elige tú'), ('cuanto mide el everest', 'Haiku 5.5 · Bajo'), ('arregla ese boton', 'Sonnet 5.6 · Medio')]:
+        for t, q in [('dame un plan de entrenamiento', 'Sonnet 5.6 · Medio'), ('cuantos años tiene messi', 'Haiku 5.5 · Bajo'), ('ahora hazme una web', 'Opus 5.6 · Extra alto'), ('cuanto mide el everest', 'Haiku 5.5 · Bajo'), ('arregla ese boton', 'Sonnet 5.6 · Medio')]:
             v = await escribe(t); check(q in v, f'en el mismo chat, cada mensaje con la suya: «{t}» -> {v}')
             await page.keyboard.press('Enter'); await page.wait_for_timeout(1500)
 
