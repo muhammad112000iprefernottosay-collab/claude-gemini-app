@@ -1,7 +1,7 @@
 // Se ejecuta dentro de claude.ai y gemini.google.com (las páginas reales).
 // Añade: barra para cambiar de IA, chats y proyectos compartidos, lo que sabe cada IA de ti compartido
 // solo (sincro.js), selector rápido de modelo y esfuerzo (modelos.js), el panel de en qué destaca cada
-// IA (ias.js) y el paso de una IA a la otra cuando se acaba el uso. Los «puente» antiguos los quita limpieza.js.
+// IA (ias.js), el panel que explica la app (info.js) y el paso de una IA a la otra cuando se acaba el uso. Los «puente» antiguos los quita limpieza.js.
 // En Claude nunca envía mensajes por su cuenta (sus condiciones no lo permiten): lo que añade va detrás
 // del mensaje que envías tú con tu Enter, sin retenerlo.
 (() => {
@@ -32,6 +32,8 @@
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const alive = () => { try { return !!chrome.runtime?.id; } catch (e) { return false; } };
+  // «hoy a las 10:55», «ayer a las 10:55», «el lunes a las 10:55»
+  const cuando = t => { const d = x => new Date(x).setHours(0, 0, 0, 0), n = Math.round((d(Date.now()) - d(t)) / 864e5), h = new Date(t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); return (n === 0 ? 'hoy' : n === 1 ? 'ayer' : n < 7 ? 'el ' + new Date(t).toLocaleDateString('es-ES', { weekday: 'long' }) : 'el ' + new Date(t).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' })) + ' a las ' + h; };
   const hhmm = t => new Date(t).toLocaleString('es-ES', { weekday: (t - Date.now() > 20 * 3600 * 1000) ? 'long' : undefined, hour: '2-digit', minute: '2-digit' });
 
   // Lo que ha ido pasando en esta página, para la revisión propia
@@ -55,6 +57,7 @@
     [hidden]{display:none!important}
     .bar{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 18px #00000024;padding:3px 4px;user-select:none}
     .bar.moved{transform:none}
+    @media (max-width:450px){.bar .grip,.bar #min{display:none}}
     .grip{cursor:grab;color:var(--mut);padding:0 3px 0 6px;font-size:12px;letter-spacing:-2px}
     .seg{display:flex;background:var(--soft);border-radius:999px;padding:2px}
     .s{border:0;background:none;border-radius:999px;padding:4px 11px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--mut)}
@@ -135,8 +138,9 @@
     .toast.on{opacity:1;transform:translate(-50%,0)}
     .pill{position:fixed;border:0;background:#1c1c1f;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px #0004}
     .w{--ct:#b0421f;--gt:#1f5fbf}
-    @media (prefers-color-scheme:dark){.w{--ct:#f0906f;--gt:#8ab4f8}}
+    @media (prefers-color-scheme:dark){.w{--ct:#f0906f;--gt:#8ab4f8}.mode.auto{color:#52c389;border-color:#52c38966}}
     ${IAS.css}
+    ${INFO.css}
   </style>
   <div class="w">
     <div class="bar" id="bar" hidden>
@@ -147,7 +151,8 @@
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
       <button class="mode" id="mode" title="Cambiar entre automático y manual"></button>
-      <button class="mode" id="iasb" title="En qué destaca cada IA" aria-expanded="false">IAs</button>
+      <button class="mode" id="iasb" title="En qué destaca cada IA y qué plan te compensa" aria-expanded="false">IAs</button>
+      <button class="mode" id="infob" title="Qué hace esta app y para qué es cada botón" aria-expanded="false">Info</button>
       <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
       <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
     </div>
@@ -166,8 +171,12 @@
     </div>
     <div class="panel ias" id="ias" hidden role="dialog" aria-label="Qué IA usar para qué">
       <div class="ph"><b>Qué IA usar para qué</b><button class="x" id="iasx" aria-label="Cerrar">×</button></div>
-      <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="otras">Otras que merecen la pena</button></div>
+      <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="planes">Planes que compensan</button><button class="tb" data-parte="otras">Otras IAs</button></div>
       <div class="body" id="iasc" tabindex="-1"></div>
+    </div>
+    <div class="panel ias info" id="info" hidden role="dialog" aria-label="Qué hace esta app">
+      <div class="ph"><b>Qué hace esta app<small>v${VER}</small></b><button class="x" id="infox" aria-label="Cerrar">×</button></div>
+      <div class="body" id="infoc" tabindex="-1"></div>
     </div>
     <div class="sel" id="sel" hidden role="dialog" aria-label="Elegir modelo y esfuerzo"></div>
     <div class="banner" id="banner" hidden role="alert"></div>
@@ -184,7 +193,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
   }
   function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
-  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias'));
+  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info'));
 
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
@@ -399,7 +408,7 @@
     const nt = first && target === 'gemini' && !privado() ? SINCRO.notaGemini({ ...datosNota(), project: tproj }) : null;
     const text = PUENTE.block({ header, nota: nt && nt.texto, conv: { site: SITE, turns: delta } });
     const mode = target === 'gemini' ? (question ? 'send' : 'prepend') : 'attach';
-    await chrome.storage.local.set({ pending: { to: target, from: SITE, chatId: chat.id, mode, text, question, t: Date.now() } });
+    await chrome.storage.local.set({ pending: { to: target, from: SITE, chatId: chat.id, mode, text, question, nota: nt && { t: nt.t, i: nt.i }, t: Date.now() } });
     location.assign(url);
   }
   // Recuerda que estamos en la otra IA porque se acabó el uso, para volver cuando se renueve
@@ -413,7 +422,7 @@
   let awaitLink = null; // { chatId, until }: enlazar el chat cuando la página tenga dirección propia
   function showChip(text) { $('chipt').textContent = text; $('chip').hidden = false; }
   function hideChip() { $('chip').hidden = true; }
-  $('chipx').onclick = () => { prepend = null; hideChip(); };
+  $('chipx').onclick = () => { prepend = null; hideChip(); prepararNota(); };
   function copyBanner(text, from) {
     const b = $('banner');
     b.innerHTML = `<b>He traído la conversación de ${esc(NAME[from])}, pero no he podido ponerla sola.</b><span>Pulsa «Copiar» y pégala en la caja de escribir con Ctrl+V.</span><div class="bb"><button class="pri" id="bcopy">Copiar</button><button class="sec" id="bclose">Cerrar</button></div>`;
@@ -458,10 +467,12 @@
     const full = pd.text + (pd.question ? '\n\n' + pd.question : '');
     if (!ed) { copyBanner(full, pd.from); return true; }
     await sleep(700);
-    if (pd.mode === 'send') {
+    if (pd.mode === 'send') try {
+      enviandoNota = !!pd.nota;
       const ok = await insertText(ed, full, true);
-      funcCheck('insertar', ok); if (SINCRO.pideLista(pd.text)) pedida = true;
+      funcCheck('insertar', ok);
       if (!ok) { copyBanner(full, pd.from); return true; }
+      if (SINCRO.pideLista(pd.text)) pedida = { txt: SINCRO.llano(full).slice(0, 60) };
       await sleep(300);
       const before = PIEZAS.all('user').length;
       await sendGemini();
@@ -472,8 +483,10 @@
       await setAwaitLink(pd.chatId);
       for (let i = 0; i < 40 && !convPath(); i++) await sleep(500);
       await checkAwaitLink();
-    } else if (pd.mode === 'prepend') {
-      prepend = { text: pd.text, chatId: pd.chatId, from: pd.from };
+      if (pd.nota) await marcarDado(pd.nota);
+    } finally { enviandoNota = false; }
+    else if (pd.mode === 'prepend') {
+      prepend = { text: pd.text, chatId: pd.chatId, from: pd.from, nota: pd.nota };
       showChip(`Lo hablado en ${NAME[pd.from]} irá junto a tu próximo mensaje.`);
       if (pd.question) await insertText(ed, pd.question, true);
       await setAwaitLink(pd.chatId);
@@ -492,27 +505,43 @@
 
   // Al enviar en Gemini: la conversación que viene de Claude va delante; la nota de la app, detrás.
   async function deliverGemini(ed, txt) {
-    const pre = prepend, nt = pre ? null : nota; prepend = nota = null; hideChip();
-    if (nt && nt.pide) pedida = true;
-    const ok = await insertText(ed, pre ? pre.text + '\n\n' + txt : txt + '\n\n' + nt.texto, true);
-    funcCheck('insertar', ok);
-    if (!ok) {
-      // Tu mensaje no se pierde ni se queda sin enviar: va tal cual
-      if (pre) { prepend = pre; showChip('No he podido añadir la conversación. Vuelve a intentarlo.'); return; }
-      await insertText(ed, txt, true);
-    }
-    await sleep(200);
-    const before = PIEZAS.all('user').length;
-    await sendGemini();
-    const sent = await verifySent(before);
-    funcCheck('enviar', sent, PIEZAS.strategy('send', PIEZAS.via.send));
-    if (!sent) showChip('No he podido enviar el mensaje. Está escrito en la caja: envíalo tú con Enter.');
-    if (pre && pre.chatId) await setAwaitLink(pre.chatId);
+    const pre = prepend, nt = pre ? null : nota; prepend = nota = null; hideChip(); enviandoNota = true;
+    try {
+      if (nt && nt.pide) pedida = { txt: SINCRO.llano(txt).slice(0, 60) };
+      // Con menciones (@Gmail) o imágenes en la caja no se reescribe tu mensaje: la nota se añade al final
+      const rico = !pre && !!ed.querySelector('[contenteditable="false"], img, [data-mention], .mention');
+      const ok = rico ? await insertText(ed, '\n\n' + nt.texto) : await insertText(ed, pre ? pre.text + '\n\n' + txt : txt + '\n\n' + nt.texto, true);
+      funcCheck('insertar', ok); if (nt) VISTO.notas++;
+      if (!ok) {
+        // Tu mensaje no se pierde ni se queda sin enviar: va tal cual
+        if (pre) { prepend = pre; showChip('No he podido añadir la conversación. Vuelve a intentarlo.'); return; }
+        pedida = null; if (!rico) await insertText(ed, txt, true);
+      }
+      await sleep(200);
+      const before = PIEZAS.all('user').length;
+      await sendGemini();
+      const sent = await verifySent(before);
+      funcCheck('enviar', sent, PIEZAS.strategy('send', PIEZAS.via.send));
+      if (!sent) showChip('No he podido enviar el mensaje. Está escrito en la caja: envíalo tú con Enter.');
+      if (pre && pre.chatId) await setAwaitLink(pre.chatId);
+      const dado = nt || (pre && pre.nota);
+      if (ok && sent && dado) { if (nt) VISTO.notasOk++; await marcarDado(dado); }
+    } finally { await refresh(); enviandoNota = false; prepararNota(); }
   }
+  // Apunta que en este chat de Gemini ya está contado todo lo que se sabía hasta ese momento
+  async function marcarDado(n) {
+    for (let i = 0; i < 40 && !convPath(); i++) await sleep(500);   // un chat nuevo tarda en tener dirección
+    const p = convPath(); if (!p) return;
+    await guardarSabe(x => { x.gemini.chats = Object.fromEntries(Object.entries({ ...x.gemini.chats, [p]: { t: n.t, i: n.i } }).sort((a, b) => b[1].t - a[1].t).slice(0, 300)); });
+  }
+  const eligiendo = () => [...document.querySelectorAll('at-mentions-menu-v2 *')].some(visible);
   function interceptSend(e) {
     const ed = findComposer(); if (!ed) return false;
     const txt = composerText(ed); if (!txt) return false;
-    if (SITE === 'gemini' && (prepend || nota)) {
+    if (isHome() && privado()) salePriv = true;
+    // Mientras Gemini responde, su botón de enviar es el de parar: no se toca nada y la nota espera al siguiente.
+    // Y con la lista de menciones (@) abierta, ese Enter es para elegir.
+    if (SITE === 'gemini' && (prepend || nota) && !(convPath() && generating()) && !eligiendo()) {
       e.preventDefault(); e.stopImmediatePropagation();
       deliverGemini(ed, txt);
       return true;
@@ -658,46 +687,158 @@
     try { for (const k of Object.keys(sessionStorage)) if (k.startsWith('puente-nivel:')) sessionStorage.removeItem(k); } catch (e) {}   // de la 2.7
   }
 
+  /* =================== Qué plan tienes en cada IA =================== */
+  // Se lee en la propia página: Claude lo pone junto a tu nombre y Gemini en un letrero de arriba. Si no se
+  // ve, lo marcas tú en el panel. de: 'pagina' (leído claro) · 'tu' (lo has marcado) · 'quiza' (solo se supone)
+  const PLANES = { free: 'gratis', gratuito: 'gratis', gratis: 'gratis', plus: 'plus', pro: 'pro', max: 'max', ultra: 'ultra' };
+  function verPlan() {
+    const texto = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
+    if (SITE === 'claude') {
+      for (const b of document.querySelectorAll('[data-testid="user-menu-button"], aside button, nav button, [data-testid="sidebar"] button')) {
+        const m = visible(b) && !host.contains(b) && (b.innerText || '').replace(/\s+/g, ' ').match(/(?:^|\s)(?:plan (free|gratuito|gratis|pro|max|ultra)|(free|pro|max|ultra) plan)(?:\s|$)/i);
+        if (m) return { p: PLANES[(m[1] || m[2]).toLowerCase()], de: 'pagina' };
+      }
+      return null;
+    }
+    let quiza = null;
+    for (const el of document.querySelectorAll('button, a, span, div')) {
+      if (el.childElementCount || el.textContent.length > 40 || host.contains(el)) continue;
+      const t = texto(el), m = t.match(/^(?:google ai )?(plus|pro|ultra)$/i), sube = !m && /^(upgrade|mejorar?( el| de)? plan|actualizar( el)? plan|(upgrade to|get|try|prueba|probar|consigue) google ai.*)$/i.test(t);
+      if ((!m && !sube) || !visible(el) || el.getBoundingClientRect().top > 90) continue;   // solo la parte de arriba
+      if (m) return { p: PLANES[m[1].toLowerCase()], de: 'pagina' };
+      quiza = { p: 'gratis', de: 'quiza' };
+    }
+    return quiza;
+  }
+  async function ponerPlan(site, p, de, pag) {   // pag: lo último que ponía la página
+    const { planes = {} } = await chrome.storage.local.get('planes'), ya = planes[site] || {};
+    await chrome.storage.local.set({ planes: { ...planes, [site]: { p, de, pag: pag ?? ya.pag ?? '', t: Date.now() } } });
+    await refresh();
+  }
+  async function mirarPlan() {
+    if (!alive() || !D || privado()) return;
+    const v = verPlan(), ya = D.planes[SITE] || {}; if (!v) return;
+    if (v.de === 'quiza') { if (ya.p) return; }                          // una sospecha no cambia lo que ya se sabía
+    else if (ya.pag === v.p && (ya.p === v.p || ya.de === 'tu')) return;   // si lo cambiaste tú viendo lo que ponía, manda lo tuyo
+    await ponerPlan(SITE, v.p, v.de, v.de === 'pagina' ? v.p : ''); if (!$('ias').hidden) pintarIas();
+  }
+  // La parte de arriba de la página, para el parte: así se aprende dónde pone el plan si aún no se encuentra
+  function cabecera() {
+    if ((D.planes[SITE] || {}).de === 'pagina') return '';
+    let e = [100, 60, 160, 240].map(x => document.elementFromPoint(innerWidth - x, 28)).find(x => x && x !== document.body && x !== document.documentElement && !host.contains(x));
+    while (e && e.parentElement && e.parentElement !== document.body && e.parentElement.getBoundingClientRect().height < 130) e = e.parentElement;
+    return e && e.getBoundingClientRect().height < 130 ? PIEZAS.snapshot(70, 3000, e) : '';
+  }
+
   /* =================== Panel «Qué IA usar para qué» (datos en ias.js) =================== */
   let iasParte = 'tuyas';
   function pintarIas() {
     for (const x of $('iast').children) x.classList.toggle('on', x.dataset.parte === iasParte);
-    try { $('iasc').innerHTML = IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: menuVisto.modelos }); }
+    try { $('iasc').innerHTML = IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: menuVisto.modelos, planes: D ? D.planes : {} }); }
     catch (e) { apuntarError('panel IAs', e); $('iasc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'IAs: ' + String(e && e.message || e).slice(0, 80)); }
-    $('iasc').scrollTop = 0;
   }
+  // El plan se puede cambiar a mano, con el desplegable o con los botones de «no veo tu plan»
+  $('iasc').addEventListener('change', async e => { const s = e.target.closest('[data-plan]'); if (s) { await ponerPlan(s.dataset.plan, s.value, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${s.dataset.plan}"]`); if (n) n.focus(); } });
+  $('iasc').addEventListener('click', async e => { const b = e.target.closest('[data-elige]'); if (b) { const [k, p] = b.dataset.elige.split('|'); await ponerPlan(k, p, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${k}"]`); if (n) n.focus(); } });
   function abrirIas(si) {
     const p = $('ias'); p.hidden = !(si === undefined ? p.hidden : si); $('iasb').setAttribute('aria-expanded', String(!p.hidden));
     if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden) ed.focus(); return; }
-    $('panel').hidden = true; cerrarSel(); pintarIas(); $('iasc').focus({ preventScroll: true });
+    $('panel').hidden = true; abrirInfo(false); cerrarSel(); pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
   }
   $('iasb').onclick = () => abrirIas();
   $('iasx').onclick = () => abrirIas(false);
-  $('iast').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { iasParte = b.dataset.parte; pintarIas(); } };
-  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ias').hidden && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); abrirIas(false); } }, true);
+  $('iast').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { iasParte = b.dataset.parte; pintarIas(); $('iasc').scrollTop = 0; } };
+
+  /* =================== Panel «Qué hace esta app» (textos en info.js) =================== */
+  // Cómo está todo ahora mismo. ok: 1 bien · 0 solo informa · 2 algo no va
+  function estadoInfo() {
+    const S = SINCRO.leerSabe(D.sabe), cosas = k => (n => (n === 1 ? 'una cosa' : n + ' cosas'))(D.mem.filter(m => m.by === k).length), fc = SINCRO.falta('claude', D.mem, S).length, out = [];
+    const nueva = D.update && PUENTE.cmpVer(D.update.version, VER) > 0;
+    out.push(nueva ? [0, `Tienes la versión ${VER} y ya hay otra, la ${D.update.version}. Cierra la app y ábrela otra vez.`] : [1, `Tienes la última versión, la ${VER}.`]);
+    const malas = salud && salud.ver === VER ? Object.entries(salud.checks || {}).filter(([, v]) => v.st === 'fallo').map(([k]) => PIEZA_NOMBRE[k] || k) : [];
+    out.push(malas.length ? [2, `En ${NAME[SITE]} algo no va: ${malas.join(', ')}. ${D.ghOk ? 'Ya se ha avisado para arreglarlo.' : ''}`] : [1, `En ${NAME[SITE]} funciona todo lo que he podido comprobar.`]);
+    for (const k of ['claude', 'gemini']) if (!available(k)) out.push([0, `${NAME[k]} está sin uso${D.limits[k].resetAt && !D.limits[k].guess ? ' hasta ' + hhmm(D.limits[k].resetAt) : ''}.`]);
+    out.push([D.cfg.ctx ? 1 : 0, !D.cfg.ctx ? 'Compartir lo que saben de ti está apagado, en ☰ → Ajustes.' : `Claude ha contado ${cosas('claude')} de ti y Gemini, ${cosas('gemini')}. ${!S.gemini.lista ? 'Gemini contará lo que sabe con lo próximo que le escribas.' : fc ? `A Claude le ${fc === 1 ? 'falta una por saber: se la digo' : `faltan ${fc} por saber: se las digo`} con lo próximo que le escribas.` : 'Las dos están al día.'}`]);
+    const T = D.tarea || {}, d = T.t ? (Date.now() - T.t) / 864e5 : -1;
+    out.push(d < 0 ? [0, 'La revisión diaria todavía no ha pasado.'] : d > 3 ? [2, `La revisión diaria lleva ${Math.floor(d)} días sin pasar. Díselo a Claude.`] : [1, `Claude revisó la app ${cuando(T.t)}.`]);
+    return out;
+  }
+  function pintarInfo() {
+    try { $('infoc').innerHTML = INFO.html({ sitio: SITE, ver: VER, estado: estadoInfo(), notas: D.update && D.update.version === VER ? D.update.notas : '' }); }
+    catch (e) { apuntarError('panel info', e); $('infoc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Info: ' + String(e && e.message || e).slice(0, 80)); }
+  }
+  function abrirInfo(si) {
+    const p = $('info'), antes = p.hidden; p.hidden = !(si === undefined ? p.hidden : si); $('infob').setAttribute('aria-expanded', String(!p.hidden));
+    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && $('ias').hidden) ed.focus(); return; }
+    $('panel').hidden = true; if (!$('ias').hidden) abrirIas(false); cerrarSel(); pintarInfo(); $('infoc').scrollTop = 0; $('infoc').focus({ preventScroll: true });
+    chrome.runtime.sendMessage({ type: 'buzon' }).catch(() => {});   // de paso, cuándo pasó la revisión diaria
+  }
+  $('infob').onclick = () => abrirInfo();
+  $('infox').onclick = () => abrirInfo(false);
+  $('infoc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'ias') return abrirIas(true); tab = b.dataset.ir; for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.tab === tab); togglePanel(true); };
+  addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !e.isTrusted || ($('ias').hidden && $('info').hidden)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (!$('ias').hidden) abrirIas(false); else abrirInfo(false);
+  }, true);
 
   /* =================== Lo que sabe cada IA de ti, compartido solo (textos en sincro.js) =================== */
-  const privado = () => /[?&](incognito|temporary|temp)=(true|1)/i.test(location.search);
-  let nota = null;   // lo que irá con tu próximo mensaje: { texto, ids, instr, pide }
+  // Un chat de incógnito lo sigue siendo cuando coge dirección propia, aunque ya no lo ponga en ella
+  let salePriv = false;
+  const privados = () => { try { return JSON.parse(sessionStorage.getItem('puente-privados') || '[]'); } catch (e) { return []; } };
+  function privado() {
+    const q = new URLSearchParams(location.search), p = convPath(), si = ['incognito', 'temporary', 'temp'].some(k => q.has(k) && !/^(false|0)$/i.test(q.get(k)));
+    if (!p) return si;
+    const l = privados(); if (l.includes(p)) return true;
+    if (!si && !salePriv) return false;
+    salePriv = false; try { sessionStorage.setItem('puente-privados', JSON.stringify(l.concat(p).slice(-50))); } catch (e) {}
+    return true;
+  }
+  // En los proyectos de Claude la memoria puede ir aparte: lo que se le cuente ahí quizá no valga fuera
+  const enProyecto = () => /^\/project\//.test(path()) || [...document.querySelectorAll('header a[href^="/project/"], [data-testid="chat-header"] a[href^="/project/"]')].some(visible);
+  const sitioNota = () => (isHome() || !!convPath()) && !privado() && !(SITE === 'claude' && enProyecto());
+  let nota = null;            // lo que irá con tu próximo mensaje, en el chat que sea
+  let enviandoNota = false;   // va de camino: no se prepara otra hasta saber cómo ha ido
+  let notasMal = 0, sinNotaUna = false;
   const datosNota = () => ({ mem: D.mem, sabe: SINCRO.leerSabe(D.sabe), instr: D.instr });
-  async function guardarSabe(f) { const { sabe } = await chrome.storage.local.get('sabe'), x = SINCRO.leerSabe(sabe); f(x); await PUENTE.save({ sabe: x }); }
+  let colaSabe = Promise.resolve();   // de uno en uno, para que dos cambios seguidos no se pisen
+  function guardarSabe(f) { return colaSabe = colaSabe.catch(() => {}).then(async () => { const { sabe } = await chrome.storage.local.get('sabe'), x = SINCRO.leerSabe(sabe); f(x); await PUENTE.save({ sabe: x }); }); }
   function prepararNota() {
+    if (enviandoNota) return;
     nota = null;
-    if (!alive() || !D || !D.cfg.ctx || !isHome() || privado()) return;
-    nota = SITE === 'claude' ? SINCRO.notaClaude(datosNota()) : SINCRO.notaGemini({ ...datosNota(), project: projectFor(SITE, projectPath()) });
+    if (!alive() || !D || !D.cfg.ctx || notasMal > 1 || !sitioNota()) return;
+    const p = convPath(), d = datosNota();
+    if (pedida) d.sabe[SITE].lista = Date.now();   // ya se le ha pedido y está al caer: no se le pide otra vez
+    nota = SITE === 'claude' ? SINCRO.notaClaude({ ...d, corta: !!p })
+      : SINCRO.notaGemini({ ...d, viejo: !!p, dado: p ? d.sabe.gemini.chats[p] : null, project: projectFor(SITE, projectPath()) });
   }
   // En Claude: al pulsar tú Enter (o el botón de enviar), la nota se escribe detrás de tu mensaje en ese
   // mismo instante y tu Enter sigue su camino, sin retenerlo. Si por lo que sea no llega a enviarse, se
-  // quita de la caja y tu texto se queda como estaba.
-  const hayMenu = () => [...document.querySelectorAll('[role="listbox"], [role="menu"], [data-tippy-root], .suggestion-menu')].some(m => PIEZAS.visible(m) && !host.contains(m));
+  // quita de la caja y tu texto se queda como estaba, y tu siguiente Enter va sin nota.
+  const menus = () => [...document.querySelectorAll('[role="listbox"], [role="menu"], [data-tippy-root], .suggestion-menu')].filter(m => PIEZAS.visible(m) && !host.contains(m));
+  // Se apunta desde cuándo se ve cada uno: el que lleva ahí más de 20 s es parte de la página, no un menú que hayas abierto
+  const menuDesde = new WeakMap(); let bloqueos = 0;
+  if (SITE === 'claude') setInterval(() => { for (const m of menus()) if (!menuDesde.has(m)) menuDesde.set(m, Date.now()); }, 1500);
+  const hayMenu = () => menus().some(m => Date.now() - (menuDesde.get(m) || Date.now()) < 20000);
+  // Cuántos mensajes tuyos llevan ya esta nota (se mira solo por las letras, por si la página cambia algún signo)
+  const llevan = n => { const f = SINCRO.llano(n.texto).slice(0, 400); return PIEZAS.all('user').filter(x => { const t = x.textContent || ''; return t.includes('Nota de mi app') && SINCRO.llano(t).includes(f); }).length; };
   function ponerNota(e, ed) {
     const n = nota;
-    if (!n || !e.isTrusted || !isHome() || privado() || (ed.textContent || '').includes(SINCRO.INI)) return;
-    if (generating() || hayMenu()) { VISTO.sinNota = generating() ? 'Claude estaba respondiendo' : 'había un menú abierto'; return; }
+    if (!n || !e.isTrusted || !sitioNota() || (ed.textContent || '').includes(SINCRO.INI)) return;
+    if (sinNotaUna) {
+      sinNotaUna = false;      // ¿era la nota lo que no dejaba enviar? Si ahora sale, sí
+      setTimeout(() => { if (!composerText(findComposer())) funcCheck('nota', false, 'con la nota el mensaje no salía, y sin ella sí'); }, 2500);
+      return;
+    }
+    const no = generating() ? 'Claude estaba respondiendo' : hayMenu() ? 'había un menú abierto' : /^\//.test(composerText(ed)) ? 'era una orden de las que empiezan por /' : '';
+    if (no) {   // si pasa siempre, algo se está mirando mal: que se sepa
+      VISTO.sinNota = no; if (!no.startsWith('era') && ++bloqueos === (generating() ? 10 : 4)) funcCheck('nota', false, `${bloqueos} mensajes seguidos sin poder ponerla: ${no}`);
+      return;
+    }
+    const antes = llevan(n); n.mio = SINCRO.llano(composerText(ed)).slice(0, 60);
     try { ed.focus(); caretEnd(ed); document.execCommand('insertText', false, ' ' + n.texto); } catch (err) { apuntarError('poner nota', err); }
-    if (!(ed.textContent || '').includes(SINCRO.FIN)) { quitarNota(); VISTO.sinNota = 'la caja no la admite'; funcCheck('nota', false, VISTO.sinNota); return; }
-    nota = null; VISTO.notas++;
-    confirmarNota(n);
+    if (!(ed.textContent || '').includes(SINCRO.FIN)) { quitarNota(); notasMal++; VISTO.sinNota = 'la caja no la admite'; funcCheck('nota', false, VISTO.sinNota); prepararNota(); return; }
+    nota = null; enviandoNota = true; VISTO.notas++;
+    confirmarNota(n, antes).catch(e => apuntarError('confirmar nota', e));
   }
   function quitarNota() {
     const ed = findComposer(); if (!ed || !(ed.textContent || '').includes(SINCRO.INI)) return true;
@@ -714,29 +855,30 @@
     document.execCommand('delete');
     return !(ed.textContent || '').includes(SINCRO.INI);
   }
-  async function confirmarNota(n) {
-    for (let i = 0; i < 40; i++) {
-      await sleep(i < 4 ? 60 : 250);
-      const u = PIEZAS.all('user').some(x => (x.textContent || '').includes(SINCRO.INI));
-      if (u) {
-        VISTO.notasOk++; if (n.pide) pedida = true;
-        await guardarSabe(x => { x.claude.ids = [...new Set(x.claude.ids.concat(n.ids))].slice(-2000); if (n.instr) x.claude.instr = n.instr; });
-        funcCheck('nota', true);
-        if (n.n) toast(`Claude ha recibido ${n.n === 1 ? 'un dato nuevo' : n.n + ' datos nuevos'} de lo que sabe Gemini de ti.`, 3500);
-        return;
+  async function confirmarNota(n, antes) {
+    try {
+      for (let i = 0; i < 40; i++) {
+        await sleep(i < 4 ? 60 : 250);
+        if (llevan(n) > antes) {
+          VISTO.notasOk++; VISTO.sinNota = ''; notasMal = bloqueos = 0; if (n.pide) pedida = { txt: n.mio };
+          await guardarSabe(x => { x.claude.ids = [...new Set(x.claude.ids.concat(n.ids))].slice(-2000); if (n.instr) x.claude.instr = n.instr; });
+          funcCheck('nota', true).then(mandarEstado);
+          if (n.n) toast(`Claude ha recibido ${n.n === 1 ? 'un dato nuevo' : n.n + ' datos nuevos'} de lo que sabe Gemini de ti.`, 3500);
+          return;
+        }
+        // Si en la caja solo queda la nota, tu mensaje ya salió sin ella: se quita en el acto. Si sigue tu
+        // texto, se da medio segundo a que salga y luego se quita la nota y se deja tu texto.
+        const ed = findComposer(), t = ed ? ed.textContent || '' : '';
+        if (t.includes(SINCRO.INI) && (i >= 5 || !SINCRO.separar(t).resto)) quitarNota();
       }
-      // Si en la caja solo queda la nota, tu mensaje ya salió sin ella: se quita en el acto. Si sigue tu
-      // texto, se da medio segundo a que salga y luego se quita la nota y se deja tu texto.
-      const ed = findComposer(), t = ed ? ed.textContent || '' : '';
-      if (t.includes(SINCRO.INI) && (i >= 5 || !SINCRO.separar(t).resto)) quitarNota();
-    }
-    // El mensaje se envió sin la nota, o no se envió: tu texto está bien, pero hay que saberlo
-    funcCheck('nota', false, convPath() ? 'el mensaje se envió sin la nota' : 'no se envió');
-    prepararNota();
+      notasMal++;
+      if (composerText(findComposer())) { sinNotaUna = true; VISTO.sinNota = 'el mensaje no salió'; }
+      else { VISTO.sinNota = 'el mensaje se envió sin la nota'; funcCheck('nota', false, VISTO.sinNota); }
+    } finally { await refresh(); enviandoNota = false; prepararNota(); }
   }
 
   /* ---------- Leer lo que contestan ---------- */
-  let pedida = false, leyendoResp = false;   // pedida: en esta página se le ha pedido la lista de lo que sabe
+  let pedida = null, leyendoResp = false;   // pedida: se le ha pedido la lista y aún no se ha leído. txt: cómo empieza ese mensaje tuyo
   const scheduleCapture = conCalma(() => capture().catch(e => apuntarError('leer respuestas', e)), 2500, 4000);
   addEventListener('pagehide', () => { if (pedida) capture(true).catch(() => {}); });   // si te vas enseguida
   async function capture(ya) {
@@ -751,14 +893,15 @@
   }
   async function leerRespuestas() {
     const ai = PIEZAS.all('ai').slice(-4), mios = PIEZAS.all('user');
-    // Se le acaba de pedir en este chat nuevo: su única respuesta es la que vale, aunque la página recorte tu mensaje
-    const recien = pedida && mios.length === 1;
+    // Se le ha pedido con este mensaje tuyo: vale lo que responda a ese, aunque la página recorte la nota
+    const mia = !pedida ? null : mios.length === 1 ? mios[0] : mios.filter(m => pedida.txt && SINCRO.llano(m.textContent).includes(pedida.txt)).pop() || null;
+    const antesDe = a => mios.filter(m => m.compareDocumentPosition(a) & 4).pop();   // el mensaje tuyo que va justo antes
     for (const a of ai) {
       const L = SINCRO.leerLineas(textoLineas(a)); if (!L.datos.length && !L.instrucciones.length && !L.nada) continue;
-      // El mensaje tuyo que va justo antes: ¿llevaba la nota que pide la lista entera?
-      const u = mios.filter(m => m.compareDocumentPosition(a) & 4).pop(), lista = recien || !!(u && SINCRO.pideLista(u.textContent));
+      // ¿Es la respuesta al mensaje que llevaba la petición de la lista entera?
+      const u = antesDe(a), lista = (!!mia && u === mia) || !!(u && SINCRO.pideLista(u.textContent));
       if (!lista && (!D.cfg.capture || (L.nada && !L.datos.length && !L.instrucciones.length))) continue;
-      if (lista) pedida = false;
+      if (lista) pedida = null;
       const marca = SITE + SINCRO.huella((convPath() || '') + L.datos.join('|') + L.instrucciones.join('|') + (L.nada ? 'nada' : ''));
       const { leidos = [] } = await chrome.storage.local.get('leidos');
       if (leidos.includes(marca)) continue;
@@ -766,15 +909,15 @@
       try {
         await PUENTE.save({ mem: p.mem, leidos: leidos.concat(marca).slice(-400) });
         if (lista) await guardarSabe(x => { x[SITE].lista = Date.now(); });
-        if (p.nuevos.length) toast(p.nuevos.length > 2 ? `${NAME[SITE]} ha compartido ${p.nuevos.length} cosas que sabe de ti.` : `${NAME[SITE]} recordará: ` + p.nuevos.map(m => m.text).join(' · '), 5000);
+        if (p.nuevos.length) toast(p.nuevos.length > 2 ? `${NAME[SITE]} ha compartido ${p.nuevos.length} cosas que sabe de ti.${SITE === 'gemini' ? ' A Claude se las digo con lo próximo que le escribas.' : ''}` : `${NAME[SITE]} recordará: ` + p.nuevos.map(m => m.text).join(' · '), 5000);
         if (lista) { const k = L.datos.length + L.instrucciones.length; VISTO.lista = k ? `ha contado ${k} cosas` : 'dice que no sabe nada más'; await funcCheck('lista', true); mandarEstado(); }
       } catch (e) { toast(e.message); }
     }
     // Se le pidió la lista aquí mismo y ha terminado de contestar sin darla: hay que saberlo. Se le vuelve a
-    // pedir sola en el próximo chat nuevo.
-    const a = ai[ai.length - 1];
-    if (recien && pedida && a && (a.textContent || '').trim().length > 1) {
-      const L = SINCRO.leerLineas(textoLineas(a)); pedida = false;
+    // pedir sola más adelante.
+    const a = mia && ai.filter(x => antesDe(x) === mia).pop();
+    if (pedida && a && (a.textContent || '').trim().length > 1) {
+      const L = SINCRO.leerLineas(textoLineas(a)); pedida = null;
       if (!L.datos.length && !L.instrucciones.length && !L.nada) { VISTO.lista = 'ha contestado sin contar lo que sabe'; await funcCheck('lista', false, VISTO.lista); mandarEstado(); }
     }
   }
@@ -1113,9 +1256,9 @@
         memoria: { claude: n('claude'), gemini: n('gemini'), tu: n('tu'), instrucciones: !!D.instr.trim(), sinPasar: SINCRO.falta('claude', D.mem, S).length, buzon: D.buzon ? { t: D.buzon.t, leido: D.buzon.leido, error: D.buzon.error || '' } : null, lista: { claude: S.claude.lista, gemini: S.gemini.lista } },
         ajustes: { ctx: D.cfg.ctx, selector: D.cfg.selector, capture: D.cfg.capture },
         menu: SITE === 'claude' ? { modelos: menuVisto.modelos, niveles: menuVisto.niveles, puesto: MODELOS.leer(), leido: menuVisto.t, con: menuVisto.ver } : null,
-        ias: { fecha: IAS.fecha, sinFicha: IAS.faltan(menuVisto.modelos) },
+        ias: { fecha: IAS.fecha, sinFicha: IAS.faltan(menuVisto.modelos) }, planes: D.planes,
         chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight, lang: document.documentElement.lang || ''
-      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '', menu: SITE === 'claude' ? menuVisto.foto || '' : '' });
+      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '', menu: SITE === 'claude' ? menuVisto.foto || '' : '', cab: SITE === 'gemini' ? cabecera() : '' });
     } catch (e) {}
   }
   // Informe: lo arma la extensión y lo manda la parte de fondo (que tiene la llave de GitHub)
@@ -1157,7 +1300,7 @@
     if (!D) return;
     const min = !!D.cfg.barMin;
     $('bar').hidden = min; $('mini').hidden = !min;
-    for (const b of root.querySelectorAll('.s')) {
+    for (const b of root.querySelectorAll('#bar .s')) {
       const s = b.dataset.site;
       b.classList.toggle('on', s === SITE);
       const l = D.limits[s];
@@ -1184,7 +1327,7 @@
       bar.style.top = Math.min(Math.max(4, D.cfg.barPos.y), innerHeight - 40) + 'px';
     }
   }
-  for (const b of root.querySelectorAll('.s')) b.onclick = () => {
+  for (const b of root.querySelectorAll('#bar .s')) b.onclick = () => {
     const s = b.dataset.site;
     if (s === SITE) return;
     if (!available(s)) {
@@ -1228,19 +1371,19 @@
   function togglePanel(force) {
     const p = $('panel');
     p.hidden = force === undefined ? !p.hidden : !force;
-    if (!p.hidden) { if (!$('ias').hidden) abrirIas(false); renderPanel(); }
+    if (!p.hidden) { if (!$('ias').hidden) abrirIas(false); if (!$('info').hidden) abrirInfo(false); renderPanel(); }
   }
   $('close').onclick = () => togglePanel(false);
-  $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of root.querySelectorAll('.tb')) x.classList.toggle('on', x === b); renderPanel(); };
+  $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of $('tabs').children) x.classList.toggle('on', x === b); renderPanel(); };
   // En qué punto está lo compartido, en cristiano
   function estadoMem() {
     const S = SINCRO.leerSabe(D.sabe), hace = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'ahora mismo' : m < 90 ? `hace ${m} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
     const n = k => D.mem.filter(m => m.by === k).length, fc = SINCRO.falta('claude', D.mem, S).length + (D.instr.trim() && S.claude.instr !== SINCRO.huella(D.instr) ? 1 : 0);
     const fila = (ok, t) => `<div class="hl"><b style="color:${ok ? '#1f8a4c' : '#b7791f'}">${ok ? '✓' : '·'}</b><span>${t}</span></div>`;
     return fila(S.claude.lista > 0, S.claude.lista ? `<b>Claude</b> ha contado lo que sabe de ti ${hace(S.claude.lista)}: ${n('claude')} cosas.` : '<b>Claude</b> contará lo que sabe de ti en tu próximo chat nuevo.') +
-      fila(S.gemini.lista > 0, S.gemini.lista ? (n('gemini') ? `<b>Gemini</b> ha contado lo que sabe de ti ${hace(S.gemini.lista)}: ${n('gemini')} cosas.` : `<b>Gemini</b> dice que no sabe nada más de ti (${hace(S.gemini.lista)}).`) : '<b>Gemini</b> contará lo que sabe de ti en tu próximo chat nuevo con él.') +
-      fila(!fc, fc ? `Hay ${fc === 1 ? 'una cosa' : fc + ' cosas'} que Claude aún no sabe. Se ${fc === 1 ? 'la' : 'las'} digo en tu próximo chat nuevo con él.` : 'Claude está al día.') +
-      fila(true, 'Gemini recibe todo en cada chat nuevo.');
+      fila(S.gemini.lista > 0, S.gemini.lista ? (n('gemini') ? `<b>Gemini</b> ha contado lo que sabe de ti ${hace(S.gemini.lista)}: ${n('gemini')} cosas.` : `<b>Gemini</b> dice que no sabe nada más de ti (${hace(S.gemini.lista)}).`) : '<b>Gemini</b> contará lo que sabe de ti con lo próximo que le escribas.') +
+      fila(!fc, fc ? `Hay ${fc === 1 ? 'una cosa' : fc + ' cosas'} que Claude aún no sabe. Se ${fc === 1 ? 'la' : 'las'} digo con lo próximo que le escribas, en el chat que sea.` : 'Claude está al día.') +
+      fila(true, 'Gemini lo recibe todo en cada chat, y lo nuevo con tu siguiente mensaje.');
   }
   const whoTag = by => `<span class="who" style="background:${COLOR[by] || COLOR.tu}">${esc(NAME[by] || 'Tú')}</span>`;
   async function renderPanel() {
@@ -1269,7 +1412,7 @@
         <div class="row"><input id="newmem" placeholder="Añadir un dato sobre ti" aria-label="Nuevo dato"><button class="sec" id="addmem">Añadir</button></div>
         <div class="sh">Se comparte sola</div>
         ${estadoMem()}
-        <button class="sec full" id="pedirmem">Volver a preguntarles en el próximo chat nuevo</button>`;
+        <button class="sec full" id="pedirmem">Volver a preguntarles qué saben de mí</button>`;
       body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { memFilter = b.dataset.f; renderPanel(); });
       body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await PUENTE.delMem(b.dataset.del); renderPanel(); });
       body.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = b.dataset.edit; renderPanel().then(() => { const i = $('pbody').querySelector('#edinp'); if (i) { i.focus(); i.select(); } }); });
@@ -1279,7 +1422,7 @@
       const add = async () => { const i = body.querySelector('#newmem'); const v = i.value.trim(); if (!v) return; try { await PUENTE.addMem([v], 'tu'); renderPanel(); } catch (e) { toast(e.message); } };
       body.querySelector('#addmem').onclick = add;
       body.querySelector('#newmem').onkeydown = e => { if (e.key === 'Enter') add(); };
-      body.querySelector('#pedirmem').onclick = async () => { await guardarSabe(x => { x.claude.lista = 0; x.gemini.lista = 0; }); await chrome.runtime.sendMessage({ type: 'buzon', ya: true }).catch(() => {}); toast('Hecho: lo contarán en tu próximo chat nuevo con cada una.', 5000); renderPanel(); };
+      body.querySelector('#pedirmem').onclick = async () => { await guardarSabe(x => { x.claude.lista = 0; x.gemini.lista = 0; }); await chrome.runtime.sendMessage({ type: 'buzon', ya: true }).catch(() => {}); toast('Hecho: Gemini lo contará con lo próximo que le escribas, y Claude en tu próximo chat nuevo.', 6000); renderPanel(); };
       chrome.runtime.sendMessage({ type: 'buzon' }).catch(() => {});
     } else if (tab === 'chats') {
       const list = Object.values(D.chats).sort((a, b) => b.t - a.t);
@@ -1332,7 +1475,7 @@
         <textarea class="ta" id="instr" placeholder="Por ejemplo: Háblame de tú, con respuestas cortas y directas.">${esc(D.instr)}</textarea>
         <div class="row"><button class="pri" id="instrsave">Guardar</button><button class="sec" id="instrcopy">Copiar</button></div>
         ${D.mem.some(m => m.k === 'i') ? '<div class="sh">Lo que ya sabe cada una</div><div class="list">' + D.mem.filter(m => m.k === 'i').map(m => `<div class="mi">${whoTag(m.by || 'tu')}<span class="txt">${esc(m.text)}</span></div>`).join('') + '</div>' : ''}
-        <p class="note">Se comparten solas: Gemini las recibe en cada chat nuevo, y Claude las guarda en su memoria la próxima vez que empieces un chat con él.</p>`;
+        <p class="note">Se comparten solas: Gemini las recibe en cada chat, y Claude las guarda en su memoria con tu próximo mensaje.</p>`;
       body.querySelector('#instrsave').onclick = async () => { await PUENTE.save({ instr: body.querySelector('#instr').value }); toast('Instrucciones guardadas'); };
       body.querySelector('#instrcopy').onclick = async () => { try { await navigator.clipboard.writeText(body.querySelector('#instr').value); toast('Copiadas'); } catch (e) { toast('No se han podido copiar'); } };
     } else {
@@ -1343,7 +1486,7 @@
       const icon = { ok: '✓', aviso: '~', fallo: '✗' };
       const orden = SITE === 'claude' ? ['puentes', 'modelo', 'nota', 'composer', 'send', 'user', 'ai', 'model', 'fileInput'] : ['insertar', 'enviar', 'lista', 'composer', 'send', 'user', 'ai'];
       const hay = salud && salud.ver === VER ? salud.checks || {} : {}, claves = [...orden, ...Object.keys(hay).filter(k => !orden.includes(k))];
-      const SIN = { modelo: 'Aún no has cambiado de modelo con la app.', nota: 'Aún no ha hecho falta.', lista: 'Aún no has abierto un chat nuevo con Gemini.', enviar: 'Aún no ha hecho falta.', insertar: 'Aún no ha hecho falta.' };
+      const SIN = { modelo: 'Aún no has cambiado de modelo con la app.', nota: 'Aún no ha hecho falta.', lista: 'Aún no has hablado con Gemini desde la última versión.', enviar: 'Aún no ha hecho falta.', insertar: 'Aún no ha hecho falta.' };
       const hrows = claves.map(k => { const v = hay[k]; return v
         ? `<div class="hl"><b style="color:${v.st === 'ok' ? '#1f8a4c' : v.st === 'aviso' ? '#b7791f' : '#d23f31'}">${icon[v.st] || '?'}</b><span>${esc(PIEZA_NOMBRE[k] || k)}${v.st === 'aviso' ? '<small>Funciona con el plan B: ' + esc(v.como) + '</small>' : v.st === 'fallo' ? '<small>No funciona' + (v.como ? ': ' + esc(v.como) : '') + '. ' + (gh.token && gh.status === 'ok' ? 'Ya se ha avisado para arreglarlo.' : 'Copia el diagnóstico o activa los avisos automáticos.') + '</small>' : k === 'puentes' && v.como ? `<small>${esc(v.como)}</small>` : ''}</span></div>`
         : `<div class="hl"><b style="color:var(--mut)">·</b><span>${esc(PIEZA_NOMBRE[k] || k)}<small>Sin comprobar todavía. ${SIN[k] || ''}</small></span></div>`; }).join('');
@@ -1351,9 +1494,9 @@
         : gh.status === 'ok' ? 'Activados.' + (gh.lastUrl ? ' Último aviso enviado: ' + esc(new Date(gh.lastAt).toLocaleString('es-ES')) + '.' : '')
         : gh.status === 'error' ? 'La llave no funciona (' + esc(gh.msg || gh.code) + '). Crea una nueva y pégala aquí.' : 'Sin probar.';
       // La revisión diaria que hace Claude. Si lleva más de dos días sin pasar, es que la tarea se ha parado
-      const dT = tarea.t ? Math.floor((Date.now() - tarea.t) / 864e5) : -1, cuando = tarea.t && new Date(tarea.t).toLocaleString('es-ES', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+      const dT = tarea.t ? Math.floor((Date.now() - tarea.t) / 864e5) : -1;
       const rev = !gh.token ? [0, 'Para que funcione, activa los avisos automáticos de abajo.'] : dT < 0 ? [0, 'Todavía no ha pasado ninguna vez.']
-        : dT > 2 ? [2, `Lleva ${dT} días sin pasar: la tarea se ha parado. Díselo a Claude.`] : [1, `Última vez: ${cuando}. ${tarea.que}`];
+        : dT > 2 ? [2, `Lleva ${dT} días sin pasar: la tarea se ha parado. Díselo a Claude.`] : [1, `Última vez: ${cuando(tarea.t)}. ${tarea.que}`];
       body.innerHTML = upd + `<div class="sh">Revisión diaria</div>
         <div class="hl" id="rev"><b style="color:${['var(--mut)', '#1f8a4c', '#d23f31'][rev[0]]}">${['·', '✓', '✗'][rev[0]]}</b><span>Claude mira los fallos de la app una vez al día y los arregla.<small>${esc(rev[1])}</small></span></div>
         <div class="sh">Estado en ${NAME[SITE]}<span style="font-weight:400">${salud && salud.t ? esc(new Date(salud.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })) : ''}</span></div>
@@ -1478,7 +1621,8 @@
       if (area !== 'local') return;
       await refresh();
       if (ch.chats) paintBadges();
-      if (ch.mem || ch.instr || ch.sabe || ch.cfg || ch.projects) { if (!(prepend || (nota === null && convPath()))) prepararNota(); }
+      if (!$('info').hidden && !root.activeElement?.closest('#infoc button')) pintarInfo();
+      if (ch.mem || ch.instr || ch.sabe || ch.cfg || ch.projects) { if (!prepend) prepararNota(); }
       if (!$('panel').hidden && !(ch.chats && Object.keys(ch).length === 1 && tab !== 'chats')) {
         const a = root.activeElement;
         if (!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'))) renderPanel();
@@ -1496,10 +1640,10 @@
     await checkAwaitLink();
     if (await homeRedirect()) return;
     const got = await processPending();
-    if (got && SITE === 'gemini') nota = null; else prepararNota();
+    if (!(got && SITE === 'gemini' && prepend)) prepararNota();
     tapar(true); setTimeout(() => tapar(true), 1500);
     scheduleCapture(); scheduleLog(); paintBadges(); renderBar();
-    clearTimeout(healthT); healthT = setTimeout(() => runHealth(false), 8000);
+    clearTimeout(healthT); healthT = setTimeout(() => runHealth(false), 8000); setTimeout(() => mirarPlan().catch(() => {}), 4000);
   }
   let healthT = 0;
   async function versionNotes() {

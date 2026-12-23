@@ -74,7 +74,7 @@ function Buscar-Extension {
     foreach ($m in [regex]::Matches($t, '"path"\s*:\s*"((?:[^"\\]|\\.)*)"')) {
       try { $ruta = [regex]::Unescape($m.Groups[1].Value) } catch { continue }
       if (-not $ruta -or -not [IO.Path]::IsPathRooted($ruta)) { continue }
-      $man = Join-Path $ruta 'manifest.json'
+      try { $man = Join-Path $ruta 'manifest.json' } catch { continue }   # falla si es un disco que ya no está
       if (-not (Test-Path -LiteralPath $man)) { continue }
       try {
         $nombre = [string]((Get-Content -LiteralPath $man -Raw -Encoding UTF8 | ConvertFrom-Json).name)
@@ -200,6 +200,11 @@ try {
   }
   $perfilArg = '--user-data-dir="' + $Prof + '"'
 
+  # Lo primero, que la carpeta de la extensión esté entera. Va en otro archivo y protegido: si falla, la app se abre igual
+  $yaAbierta = $false
+  try { . (Join-Path $PSScriptRoot 'reponer.ps1') } catch { Log ('No se ha podido revisar la carpeta de la extensión: ' + $_.Exception.Message) }
+  if ($yaAbierta) { exit }
+
   # ¿Dónde tiene Chrome cargada la extensión?
   $carpetas = Buscar-Extension
   $cargada = $carpetas.Count -gt 0
@@ -218,7 +223,12 @@ try {
     exit
   }
 
-  if ($cargada) { Abrir-App $chrome $perfilArg; exit }
+  if ($cargada) {
+    # Y otra vez justo antes de abrir Chrome, por si algo se ha quedado a medias al actualizar
+    try { . (Join-Path $PSScriptRoot 'reponer.ps1') } catch { Log ('No se ha podido revisar la carpeta de la extensión: ' + $_.Exception.Message) }
+    Abrir-App $chrome $perfilArg
+    exit
+  }
 
   # No se encuentra la extensión. Si ya se enseñaron los pasos, se pregunta en vez de repetirlos.
   if (Test-Path -LiteralPath $Vistas) {

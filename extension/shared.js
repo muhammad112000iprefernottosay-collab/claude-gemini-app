@@ -9,7 +9,7 @@ const PUENTE = (() => {
   const END = '⟦/Puente⟧';
   const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
   const DEF = { mode: 'auto', ctx: true, capture: true, back: true, countdown: 5, barPos: null, barMin: false, lastVer: '', selector: true, updToast: '' };
-  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon', 'tarea'];
+  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon', 'tarea', 'planes', 'gh'];
   const norm = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.;,:!¡¿?\s]+$/g, '').trim();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -27,7 +27,9 @@ const PUENTE = (() => {
       away: d.away || null,
       sabe: d.sabe || {},
       buzon: d.buzon || null,
-      tarea: d.tarea || null
+      tarea: d.tarea || null,
+      planes: d.planes && typeof d.planes === 'object' ? d.planes : {},
+      ghOk: !!(d.gh && d.gh.token && d.gh.status === 'ok')   // la llave en sí no sale de aquí
     };
   }
   // Freno para no entrar en un bucle de recargas: como mucho 3 por versión cada hora

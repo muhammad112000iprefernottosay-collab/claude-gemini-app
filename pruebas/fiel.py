@@ -1,5 +1,5 @@
 # Pruebas con la réplica fiel de Claude (React + el editor TipTap/ProseMirror de verdad).
-# Uso:  python3 -I pruebas/fiel.py [parte]     partes: puentes, borradores, memoria, buzon, estado, selector, ias
+# Uso:  python3 -I pruebas/fiel.py [parte]     partes: puentes, borradores, memoria, buzon, estado, selector, ias, viejos, info, planes
 # La réplica se hace con pruebas/fiel/claude.jsx; ver ahí las opciones. Termina con «FAILS: 0».
 import asyncio, json, os, sys, tempfile, shutil, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -283,9 +283,147 @@ async def selector():
         b = await hasta(llega, 15) or ''; check('data-model-id=claude-opus-5-6' in b and f'"con": "{VER}"' in b, 'el parte de estado lleva cómo es el menú de verdad')
         check('ecomendado' not in '\n'.join(t) and not await n.pg.locator(P + '#rec').count(), 'ni rastro de la recomendación')
 
+VIEJO_G = "localStorage.setItem('conv:/app/g124', JSON.stringify([['u', 'Hola, gracias por la ruta'], ['a', 'De nada.'], ['u', 'Otra pregunta'], ['a', 'Dime.']]))"
+async def viejos():
+    # Lo que Claude no sabe va con el próximo mensaje, también en un chat ya empezado. Antes solo iba en los nuevos
+    ahora = int(time.time() * 1000); al = lambda q: {'ids': [], 'instr': '', 'lista': q}
+    M = [{'id': f'g{i}', 'text': x, 't': 1, 'by': 'gemini'} for i, x in enumerate(['Vive cerca de Madrid', 'Estudia informática', 'Le gusta la escalada'])] + [{'id': 'c1', 'text': 'Usa Windows', 't': 1, 'by': 'claude'}]
+    for op in [dict(envio='editor', burbuja='varios'), dict(envio='estado', burbuja='uno')]:
+        nom = f"chat ya empezado, envío «{op['envio']}»"
+        async with Nav() as n:
+            await n.opc(**op); await n.pon({'mem': M, 'sabe': {'claude': al(1), 'gemini': al(ahora)}, 'gh': {'repo': 'yo/privado', 'token': 'llave-de-prueba', 'status': 'ok'}})
+            await n.pg.goto('https://claude.ai/chat/abc'); await n.pg.wait_for_timeout(3500)
+            await n.pg.evaluate("() => { window.__nota = 0; const m = () => { const v = x => x.nodeType === 3 ? x.data : x.nodeType === 1 && x.getClientRects().length && !x.classList.contains('_of10i') ? [...x.childNodes].map(v).join('') : ''; if (/Puente|Nota de mi app/.test(v(document.body))) window.__nota++; requestAnimationFrame(m); }; m(); }")
+            await escribe(n.pg, 'y el domingo que hago'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(3000)
+            e = await n.enviados(); t = e[0]['t'] if e else ''
+            check(len(e) == 1 and t.startswith('y el domingo que hago') and all(x in t for x in ['Madrid', 'informática', 'escalada']) and 'Usa Windows' not in t and 'todo lo que ya sabes' not in t, f'{nom}: va con tu mensaje lo que Claude no sabe, y nada más')
+            m = await ve(n.pg, 'main [role=feed]'); check('Puente' not in m[0] and 'Madrid' not in m[0] and 'y el domingo que hago' in m[0] and await n.pg.evaluate('window.__nota') <= 1, f"{nom}: no se ve ({await n.pg.evaluate('window.__nota')} fotogramas)")
+            async def sabido():
+                s = await n.st('sabe'); return s if len(s['claude']['ids']) == 3 else None
+            check(bool(await hasta(sabido)), f'{nom}: queda apuntado que ya lo sabe')
+            async def dicho():
+                return next((x['body'] for x in probar.issues() if x['title'].startswith('[estado]') and 'Notas puestas 1, confirmadas 1' in x['body'] and '✓ nota' in x['body']), None)
+            check(bool(await hasta(dicho, 8)), f'{nom}: el parte lo confirma enseguida')
+            await n.pg.wait_for_timeout(1500); await escribe(n.pg, 'vale'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2500); e = await n.enviados()
+            check(len(e) == 2 and e[1]['t'] == 'vale', f'{nom}: el siguiente mensaje va limpio ({e[-1]["t"][:60]!r})')
+            # Llega algo nuevo de Gemini mientras el chat está abierto
+            await n.pon({'mem': M + [{'id': 'g9', 'text': 'Tiene un perro que se llama Toby', 't': ahora, 'by': 'gemini'}]}); await n.pg.wait_for_timeout(500)
+            await escribe(n.pg, 'otra cosa'); await n.pg.click('[aria-label="Enviar mensaje"]'); await n.pg.wait_for_timeout(2500); t = (await n.enviados())[-1]['t']
+            check(t.startswith('otra cosa') and 'Toby' in t and 'Madrid' not in t, f'{nom}: si hay algo nuevo, va solo eso')
+            await n.pg.reload(); await n.pg.wait_for_timeout(3500); m = await ve(n.pg, 'main [role=feed]'); check('Toby' not in m[0] and 'Puente' not in m[0], f'{nom}: al reabrirlo sigue sin verse')
+            check(not n.errs, f'{nom}: sin errores {n.errs[:2]}')
+    # Donde no debe ir
+    async with Nav() as n:
+        await n.opc(); await n.pon({'mem': M, 'sabe': {'claude': al(ahora), 'gemini': al(ahora)}})
+        await n.pg.goto('https://claude.ai/chat/abc'); await n.pg.wait_for_timeout(3000)
+        await escribe(n.pg, '/model sonnet'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2000)
+        check([x['t'] for x in await n.enviados()] == ['/model sonnet'], 'las órdenes que empiezan por / van tal cual')
+        await escribe(n.pg, 'hola'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2500); check('Madrid' in (await n.enviados())[-1]['t'], 'y la nota espera al siguiente mensaje')
+        await n.pon({'sabe': {'claude': al(ahora), 'gemini': al(ahora)}}); await n.pg.goto('https://claude.ai/new?incognito=true'); await n.pg.wait_for_timeout(2500)
+        await escribe(n.pg, 'secreto'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2500); await escribe(n.pg, 'otro secreto'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2500)
+        check([x['t'] for x in await n.enviados()][-2:] == ['secreto', 'otro secreto'] and '/chat/' in n.pg.url and 'incognito' not in n.pg.url, 'incógnito: tampoco en los mensajes siguientes, aunque la dirección ya no lo diga')
+        await n.pg.reload(); await n.pg.wait_for_timeout(3000); await escribe(n.pg, 'y otro'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2000); check((await n.enviados())[-1]['t'] == 'y otro', 'ni al recargar la página')
+        await n.pg.goto('https://claude.ai/project/p1'); await n.pg.wait_for_timeout(2500)
+        if await n.pg.locator('.ProseMirror').count():
+            await escribe(n.pg, 'en un proyecto'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2000); check((await n.enviados())[-1]['t'] == 'en un proyecto', 'en un proyecto no: su memoria puede ir aparte')
+    # Un menú recién abierto frena la nota; uno que está siempre puesto es parte de la página
+    async with Nav() as n:
+        await n.opc(); await n.pon({'mem': M, 'sabe': {'claude': al(ahora), 'gemini': al(ahora)}, 'gh': {'repo': 'yo/privado', 'token': 'llave-de-prueba', 'status': 'ok'}})
+        await n.pg.goto('https://claude.ai/chat/abc'); await n.pg.wait_for_timeout(3000)
+        await n.pg.evaluate("(() => { const m = document.createElement('div'); m.setAttribute('role', 'listbox'); m.style.cssText = 'position:fixed;top:90px;right:9px;width:90px;height:50px'; m.textContent = 'x'; document.body.append(m); })()")
+        await escribe(n.pg, 'con menu'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1500); check((await n.enviados())[-1]['t'] == 'con menu', 'con un menú recién abierto, la nota espera')
+        await n.pg.wait_for_timeout(21000); await escribe(n.pg, 'ya es parte de la pagina'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2000); check('Madrid' in (await n.enviados())[-1]['t'], 'si lleva ahí mucho rato, es parte de la página y la nota va')
+    # Si con la nota no se pudiera enviar, tu siguiente Enter va sin ella: nunca te deja sin poder escribir
+    async with Nav() as n:
+        await n.opc(); await n.pon({'mem': M, 'sabe': {'claude': al(ahora), 'gemini': al(ahora)}, 'gh': {'repo': 'yo/privado', 'token': 'llave-de-prueba', 'status': 'ok'}})
+        await n.pg.goto('https://claude.ai/chat/abc'); await n.pg.wait_for_timeout(3000)
+        await n.pg.evaluate("window.__editor.setOptions({ editorProps: { ...window.__editor.options.editorProps, handleKeyDown: (v, e) => e.key === 'Enter' && v.state.doc.textContent.length > 200 } })")
+        await escribe(n.pg, 'mensaje normal'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(11500)
+        check((await n.pg.locator('.ProseMirror').inner_text()).strip() == 'mensaje normal' and not await n.enviados(), 'no sale con la nota: tu texto sigue en la caja, limpio')
+        await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1500); check([x['t'] for x in await n.enviados()] == ['mensaje normal'], 'el segundo Enter lo envía sin la nota')
+        async def queja(): return next((x for x in probar.issues() if 'pasarle a Claude' in x['title'] or 'sin ella sí' in x['body']), None)
+        check(bool(await hasta(queja, 10)), 'y queda avisado que la culpa era de la nota')
+    # Gemini: en un chat ya empezado también se le cuenta, y se le pide lo que sabe
+    async with Nav() as n:
+        await n.pon({'mem': M[3:], 'instr': 'Háblame de tú'})
+        await n.pg.goto('https://gemini.google.com/app/g124'); await n.pg.evaluate(VIEJO_G); await n.pg.reload(); await n.pg.wait_for_timeout(3500); G = "JSON.parse(localStorage.getItem('gemSent') || '[]')"
+        await n.pg.click('.ql-editor'); await n.pg.keyboard.type('gracias'); await n.pg.keyboard.press('Enter')
+        async def contado():
+            m = [x['text'] for x in await n.st('mem') if x['by'] == 'gemini']; return m if 'Se llama Marcos' in m else None
+        m = await hasta(contado, 20); e = await n.pg.evaluate(G); check(len(e) == 1 and e[0].startswith('gracias') and 'Usa Windows' in e[0] and 'Háblame de tú' in e[0], 'Gemini, chat ya empezado: tu mensaje lleva lo que sabe Claude'); check(bool(m), f'y cuenta lo que sabe de ti {m}')
+        s = await n.st('sabe'); check('/app/g124' in s['gemini']['chats'] and s['gemini']['lista'] > 0, 'queda apuntado en qué chat')
+        await n.pg.click('.ql-editor'); await n.pg.keyboard.type('nada mas'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1500); e = await n.pg.evaluate(G); check(e[-1] == 'nada mas' and len(e) == 2, f'el siguiente va limpio {e[-1][:50]!r}')
+        await n.pon({'mem': (await n.st('mem')) + [{'id': 'c8', 'text': 'Se ha comprado una moto', 't': int(time.time() * 1000) + 5, 'by': 'claude'}]}); await n.pg.wait_for_timeout(500)
+        await n.pg.click('.ql-editor'); await n.pg.keyboard.type('una duda'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(2500); e = await n.pg.evaluate(G); check(len(e) == 3 and 'moto' in e[-1] and 'Usa Windows' not in e[-1], 'y si Claude aprende algo, va solo eso')
+        v = await ve(n.pg, 'infinite-scroller'); check('Puente' not in v[0] and 'Recordar' not in v[0] and 'una duda' in v[0], 'sin que se vea nada')
+        # Con una mención en la caja no se rehace tu mensaje
+        await n.pg.evaluate("document.querySelector('.ql-editor').innerHTML = '<p>mira <span contenteditable=\"false\" class=\"mention\">@Gmail</span> porfa</p>'"); await n.pon({'mem': (await n.st('mem')) + [{'id': 'c9', 'text': 'Habla francés', 't': int(time.time() * 1000) + 5, 'by': 'claude'}]}); await n.pg.wait_for_timeout(500)
+        await n.pg.evaluate("window.__men = 0; new MutationObserver(l => l.forEach(m => m.removedNodes.forEach(x => { if (x.nodeType === 1 && (x.matches('.mention') || x.querySelector('.mention'))) window.__men++; }))).observe(document.querySelector('.ql-editor'), { childList: true, subtree: true })")
+        await n.pg.evaluate("(() => { const e = document.querySelector('.ql-editor'); e.focus(); const r = document.createRange(); r.selectNodeContents(e); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r); window.__envia = e.innerText; })()"); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1200); e = await n.pg.evaluate(G)
+        check(len(e) == 4 and '@Gmail' in e[-1] and 'francés' in e[-1], f'con una mención en la caja, se conserva y la nota va detrás {e[-1][:40]!r}')
+        check(not n.errs, f'Gemini: sin errores {n.errs[:2]}')
+    # Dos mensajes seguidos: no se le pide la lista dos veces, y lo que contesta al primero se lee igual
+    async with Nav() as n:
+        await n.pon({'mem': M[3:]}); await n.pg.goto('https://gemini.google.com/app'); await n.pg.wait_for_timeout(3500); G = "JSON.parse(localStorage.getItem('gemSent') || '[]')"
+        await n.pg.click('.ql-editor'); await n.pg.keyboard.type('primera'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1700); await n.pg.click('.ql-editor'); await n.pg.keyboard.type('segunda'); await n.pg.keyboard.press('Enter')
+        async def contado2():
+            m = [x['text'] for x in await n.st('mem') if x['by'] == 'gemini']; return m if 'Se llama Marcos' in m else None
+        m = await hasta(contado2, 20); e = await n.pg.evaluate(G); check(len(e) == 2 and 'todo lo que ya sabes' in e[0] and e[1] == 'segunda' and bool(m), f'dos mensajes seguidos a Gemini: el segundo va limpio y la lista se lee {[x[:30] for x in e]}')
+    # Mientras Gemini responde, su botón de enviar es el de parar: ahí no se toca nada
+    async with Nav() as n:
+        await n.pon({'mem': M[3:], 'sabe': {'claude': al(ahora), 'gemini': al(ahora)}}); await n.pg.goto('https://gemini.google.com/app/g124'); await n.pg.evaluate(VIEJO_G); await n.pg.reload(); await n.pg.wait_for_timeout(3000)
+        await n.pg.evaluate("(() => { const b = document.querySelector('.send-button'); b.setAttribute('aria-label', 'Stop response'); window.__para = 0; b.onclick = () => window.__para++; })()")
+        await n.pg.evaluate("document.querySelector('.ql-editor').addEventListener('keydown', e => { if (e.key === 'Enter') e.stopImmediatePropagation(); }, true)")
+        await n.pg.click('.ql-editor'); await n.pg.keyboard.type('espera'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(3500)
+        check(await n.pg.evaluate('window.__para') == 0 and INI not in await n.pg.locator('.ql-editor').inner_text(), 'Gemini respondiendo: ni se para la respuesta ni se añade nada')
+
+async def info():
+    async with Nav() as n:
+        ahora = int(time.time() * 1000); al = {'ids': [], 'instr': '', 'lista': ahora}
+        await n.opc(); await n.pon({'mem': [{'id': 'g1', 'text': 'Vive cerca de Madrid', 't': 1, 'by': 'gemini'}, {'id': 'c1', 'text': 'Usa Windows', 't': 1, 'by': 'claude'}], 'sabe': {'claude': al, 'gemini': al}, 'tarea': {'n': 1, 't': ahora - 36e5, 'que': 'Todo bien.'}, 'update': {'version': VER, 'notas': 'Prueba de novedades.', 'checked': ahora}})
+        await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); I = P + '#info'; cuerpo = n.pg.locator(P + '#infoc')
+        await n.pg.click(P + '#infob'); await n.pg.wait_for_timeout(300); t = await cuerpo.inner_text()
+        check(await n.pg.locator(I).is_visible() and all(k in t for k in ['Los botones de la barra', 'Lo que hace sola', 'Lo que no hace nunca', 'Si algo va mal', 'Prueba de novedades']), 'el botón «Info» abre el panel de la app')
+        check(f'la {VER}' in t and 'Claude ha contado una cosa de ti y Gemini, una cosa' in t and 'le falta una por saber' in t and ('Claude revisó la app hoy' in t or 'Claude revisó la app ayer' in t), 'cuenta cómo está todo de verdad'); await n.pg.screenshot(path=CAPT + '/fiel_info.png')
+        await n.pg.keyboard.type('zzz'); check(not (await n.pg.locator('.ProseMirror').inner_text()).strip(), 'con el panel abierto, las teclas no van al chat')
+        await n.pg.keyboard.press('Escape'); check(not await n.pg.locator(I).is_visible() and await n.pg.evaluate("document.activeElement.classList.contains('ProseMirror')"), 'Esc lo cierra y vuelves a la caja')
+        await n.pg.click(P + '#infob'); await n.pg.click(P + '#iasb'); check(not await n.pg.locator(I).is_visible() and await n.pg.locator(P + '#ias').is_visible(), 'solo hay un panel abierto a la vez (IAs)')
+        await n.pg.click(P + '#iasx'); await n.pg.click(P + '#infob'); await n.pg.click(I + ' >> [data-ir=mem]'); check(await n.pg.locator(P + '#panel').is_visible() and not await n.pg.locator(I).is_visible() and 'Vive cerca de Madrid' in await n.pg.locator(P + '#pbody').inner_text(), '«Ver lo que saben de mí» lleva a la memoria')
+        await n.pg.click(P + '#infob'); check(await n.pg.locator(I).is_visible() and not await n.pg.locator(P + '#panel').is_visible(), 'y al revés'); await n.pg.click(I + ' >> [data-ir=cfg]'); check('Revisión diaria' in await n.pg.locator(P + '#pbody').inner_text() and await n.pg.locator(P + '#tabs .tb.on').inner_text() == 'Ajustes', '«Ir a Ajustes» también'); await n.pg.click(P + '#close')
+        for w in (1300, 700, 500, 390):
+            await n.pg.set_viewport_size({'width': w, 'height': 700}); await n.pg.click(P + '#infob'); m = await cuerpo.evaluate("e => [e.scrollWidth <= e.clientWidth, [...e.querySelectorAll('h4, b, p, dt, dd, li, span')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth) })]"); await n.pg.click(P + '#infox')
+            b = await n.pg.locator(P + '#bar').evaluate('e => { const r = e.getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth] }'); check(all(m) and all(b), f'ancho {w}: nada se sale, ni la barra {m} {b}')
+        await n.pg.set_viewport_size({'width': 1300, 'height': 820})
+        # Con algo roto lo dice
+        await n.pg.evaluate("document.querySelectorAll('.x').length"); await n.pon({'salud': {'claude': {'ver': VER, 't': ahora, 'checks': {'send': {'st': 'fallo', 'como': 'x'}}}}}); await n.pg.reload(); await n.pg.wait_for_timeout(3000); await n.pg.click(P + '#infob'); t = await cuerpo.inner_text(); check('algo no va: botón de enviar' in t, 'si algo falla, lo dice')
+        g = await n.ctx.new_page(); await g.goto('https://gemini.google.com/app'); await g.wait_for_timeout(3500); await g.click(P + '#infob'); await g.wait_for_timeout(300); check('En Gemini funciona' in await g.locator(P + '#infoc').inner_text(), 'también se abre en Gemini')
+        check(not n.errs, f'sin errores {n.errs[:2]}')
+
+async def planes():
+    # De qué plan habla el panel de las IAs: lo lee de la página y, si no lo ve, lo marcas tú
+    async with Nav() as n:
+        await n.opc(); await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); await n.pg.click(P + '#iasb'); C = P + '#iasc'; t = await n.pg.locator(C).inner_text()
+        check('Lo que te da tu plan Pro' in t and 'No veo qué plan de Gemini tienes' in t and 'Neon' not in t, 'sin saber nada: Claude Pro, y el de Gemini lo pregunta')
+        await n.pg.click(C + ' >> [data-elige="gemini|pro"]'); await n.pg.wait_for_timeout(500); t = await n.pg.locator(C).inner_text(); check('No veo' not in t and 'Neon' in t and '5 TB' in t and 'Fuera de tu plan: Carbon' in t and (await n.st('planes'))['gemini']['p'] == 'pro', 'marcas Pro y ya habla de ese plan')
+        await n.pg.click(P + '[data-parte=planes]'); t = await n.pg.locator(C).inner_text(); check('Claude Max' in t and 'Google AI Pro\n' not in t and 'Google AI Plus' not in t and 'ChatGPT Plus' in t, 'en «Planes que compensan» no sale lo que ya tienes'); await n.pg.screenshot(path=CAPT + '/fiel_planes.png')
+        await n.pg.click(P + '[data-parte=tuyas]'); await n.pg.select_option(C + ' >> select[data-plan=claude]', 'max'); await n.pg.wait_for_timeout(500); t = await n.pg.locator(C).inner_text(); check('Lo que te da tu plan Max' in t and 'Gasta muchísimo' in t and 'Se paga aparte' not in t, 'se puede cambiar con el desplegable'); await n.pg.click(P + '#iasx')
+        # La página lo dice: manda la página
+        await n.pg.evaluate("(() => { const b = document.createElement('button'); b.dataset.testid = 'user-menu-button'; b.innerHTML = '<span>Marcos</span><br><span>Plan Pro</span>'; document.querySelector('nav').append(b); })()"); await n.pg.evaluate("document.querySelector('a[href=\"/chat/abc\"]').click()"); await n.pg.wait_for_timeout(5500)
+        async def cl(): x = (await n.st('planes'))['claude']; return x['p'], x['de']
+        check(await cl() == ('pro', 'pagina'), f'Claude: lo lee junto a tu nombre {await cl()}')
+        await n.pg.click(P + '#iasb'); await n.pg.select_option(C + ' >> select[data-plan=claude]', 'ultra'); await n.pg.wait_for_timeout(400); await n.pg.click(P + '#iasx'); await n.pg.evaluate("document.querySelector('a[href=\"/new\"]').click()"); await n.pg.wait_for_timeout(5500)
+        check(await cl() == ('ultra', 'tu'), f'si lo cambias tú viendo lo que pone, manda lo tuyo {await cl()}')
+        await n.pg.evaluate("document.querySelector('[data-testid=user-menu-button] span:last-child').textContent = 'Plan Max'; document.querySelector('a[href=\"/chat/abc\"]').click()"); await n.pg.wait_for_timeout(5500); check(await cl() == ('max', 'pagina'), f'y si la página pasa a decir otra cosa, se pone al día {await cl()}')
+    for tx, espera in [('PRO', ('pro', 'pagina')), ('Google AI Plus', ('plus', 'pagina')), ('ULTRA', ('ultra', 'pagina')), ('Upgrade', ('gratis', 'quiza')), ('', None)]:
+        async with Nav() as n:
+            await n.pg.add_init_script("addEventListener('DOMContentLoaded', () => { const h = document.createElement('div'); h.style.cssText = 'position:fixed;top:10px;right:20px'; h.innerHTML = '<button><span>" + tx + "</span></button>'; if (!'" + tx + "') { h.style.cssText = 'position:fixed;top:0;left:240px;right:0;height:60px'; h.innerHTML = '<top-bar-actions><button aria-label=\"Google Account: Marcos (marcos@x.com)\" style=\"float:right;width:200px;height:50px\">Marcos</button></top-bar-actions>'; } document.body.append(h); const c = document.createElement('div'); c.style.cssText = 'position:fixed;top:400px;left:20px'; c.innerHTML = '<a href=\"/app/zz\"><span>Ultra</span></a>'; document.body.append(c); })")
+            await n.pg.goto('https://gemini.google.com/app'); await n.pg.wait_for_timeout(8500); p = (await n.st('planes') or {}).get('gemini'); check((p and (p['p'], p['de'])) == espera, f'Gemini, letrero «{tx}» arriba: {p and (p["p"], p["de"])}')
+            if tx == 'Upgrade': await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(300); check('No veo qué plan de Gemini tienes' in await n.pg.locator(P + '#iasc').inner_text(), 'si solo se supone, no lo da por hecho: lo pregunta')
+            if tx == '': b = await n.sw.evaluate("chrome.storage.local.get('partes').then(d => textoEstado(d.partes))"); check('La parte de arriba' in b and 'top-bar-actions' in b and 'Google' in b and 'arcos' not in b, 'y si no se ve, el parte lleva cómo es la parte de arriba, sin tu nombre ni tu correo')
+
 async def ias():
     async with Nav() as n:
-        await abre(n, {}, desde='Opus 5.6', lista=TODOS + ['Opus 5.7'])
+        await n.pon({'planes': {'gemini': {'p': 'pro', 'de': 'tu', 't': 1}}}); await abre(n, {}, desde='Opus 5.6', lista=TODOS + ['Opus 5.7'])
         A = P + '#ias'; cuerpo = n.pg.locator(P + '#iasc')
         await escribe(n.pg, 'quiero hacer un videojuego'); await n.pg.wait_for_timeout(1500)
         check('ecomendado' not in await n.pg.locator(P + '.w').inner_text(), 'al escribir no sale ninguna recomendación'); await n.pg.screenshot(path=CAPT + '/fiel_escribiendo.png')
@@ -300,7 +438,7 @@ async def ias():
         await n.pg.click('[data-testid="model-selector-dropdown"]'); await n.pg.wait_for_timeout(200); await n.pg.click(SEL + ' >> [data-ias]'); check(await n.pg.locator(A).is_visible() and not await n.pg.locator(SEL).is_visible(), 'se abre también desde el selector'); await n.pg.click(P + '#iasx')
         for w in (1300, 700, 500, 390):
             await n.pg.set_viewport_size({'width': w, 'height': 700}); await n.pg.click(P + '#iasb')
-            for k in ('tuyas', 'otras'):
+            for k in ('tuyas', 'planes', 'otras'):
                 await n.pg.click(P + f'[data-parte={k}]'); m = await cuerpo.evaluate("e => [e.scrollWidth <= e.clientWidth, e.getBoundingClientRect().left >= 0, [...e.querySelectorAll('h3, b, p, dt, dd, a, small')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth) })]"); check(all(m), f'ancho {w}, «{k}»: nada se sale {m}')
             await n.pg.click(P + '#iasx')
         await n.pg.set_viewport_size({'width': 1300, 'height': 820})
@@ -311,7 +449,7 @@ async def ias():
         t = await g.locator(P + '#iasc').inner_text(); check(t.strip().startswith('Gemini') and 'Es el que tienes puesto' not in t, 'en Gemini sale Gemini primero'); await g.screenshot(path=CAPT + '/fiel_ias_gemini.png')
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
-PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'selector': selector, 'ias': ias}
+PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'selector': selector, 'ias': ias, 'viejos': viejos, 'info': info, 'planes': planes}
 if __name__ == '__main__':
     os.makedirs(CAPT, exist_ok=True); os.environ['FIEL'] = '1'
     srv = probar.arrancar_servidor()

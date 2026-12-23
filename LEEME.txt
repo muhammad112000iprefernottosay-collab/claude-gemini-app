@@ -27,7 +27,9 @@ CÓMO SE USA
   otra con la conversación. En manual te avisa y cambias tú.
 - ⇄: lleva el chat que tienes abierto a la otra IA (queda como chat compartido,
   con la marca C+G en las dos listas).
-- IAs: en qué destaca cada una de las que tienes, y otras que merecen la pena.
+- IAs: en qué destaca cada una con el plan que tienes, qué planes te compensan y
+  qué otras merecen la pena.
+- Info: qué hace la app, para qué es cada botón y cómo está todo ahora mismo.
 - ☰: memoria (con quién guardó cada dato), chats compartidos, proyectos,
   instrucciones y ajustes.
 - En Gemini, los mensajes que pasa la app se envían solos.
@@ -44,6 +46,13 @@ se instala la próxima vez que la abras (en el menú ☰ verás el aviso).
 
 Las versiones nuevas las sube Claude directamente a GitHub; no tienes que
 subir nada.
+
+
+SI DESAPARECE LA BARRA
+----------------------
+Cierra la app y vuelve a abrirla. Chrome carga la extensión desde la carpeta que
+elegiste al instalarla (por ejemplo, la de Descargas). Si esa carpeta se borra o
+se queda a medias, la app la vuelve a poner sola al abrirse.
 
 
 SI CLAUDE O GEMINI CAMBIAN SU DISEÑO

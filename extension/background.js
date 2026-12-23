@@ -3,7 +3,7 @@
 importScripts('shared.js', 'sincro.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.8.1';
+const CODIGO = '2.9.0';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
@@ -305,8 +305,8 @@ function estado(m) { const p = turno.then(() => ponerEstado(m)); turno = p.catch
 async function ponerEstado(m) {
   const { gh = {}, partes = {} } = await chrome.storage.local.get(['gh', 'partes']);
   const k = m.site + ' · ' + m.kind, antes = partes[k];
-  const firma = x => x && JSON.stringify([x.d.ver, Object.entries(x.d.checks).map(([a, v]) => a + v.st).sort(), x.d.limpieza && [x.d.limpieza.aLaVista, x.d.limpieza.error], x.d.memoria.claude, x.d.memoria.gemini, x.d.visto.notasOk, x.d.visto.sinNota, x.d.visto.error, x.d.visto.lista, x.d.visto.menu, (x.d.menu || {}).con, x.menu]);
-  partes[k] = { d: m.d, caja: String(m.caja || '').slice(0, 13000), mensaje: String(m.mensaje || '').slice(0, 5000), menu: String(m.menu || '').slice(0, 9000), t: Date.now() };
+  const firma = x => x && JSON.stringify([x.d.ver, Object.entries(x.d.checks).map(([a, v]) => a + v.st).sort(), x.d.limpieza && [x.d.limpieza.aLaVista, x.d.limpieza.error], x.d.memoria.claude, x.d.memoria.gemini, x.d.visto.notasOk, x.d.visto.sinNota, x.d.visto.error, x.d.visto.lista, x.d.visto.menu, (x.d.menu || {}).con, x.menu, Object.entries(x.d.planes || {}).map(([a, v]) => a + v.p + v.de)]);
+  partes[k] = { d: m.d, caja: String(m.caja || '').slice(0, 13000), mensaje: String(m.mensaje || '').slice(0, 5000), menu: String(m.menu || '').slice(0, 9000), cab: String(m.cab || '').slice(0, 3000), t: Date.now() };
   await chrome.storage.local.set({ partes });
   if (!gh.token || !gh.repo) return { ok: false, msg: 'sin llave' };
   if (antes && firma(antes) === firma(partes[k]) && Date.now() - (gh.estadoAt || 0) < 30 * 60 * 1000) return { ok: true, igual: true };
@@ -337,7 +337,8 @@ function textoEstado(partes) {
     const M = p.d.memoria, v = p.d.visto;
     out.push(`Memoria: Claude ${M.claude}, Gemini ${M.gemini}, tuyas ${M.tu}, sin pasar a Claude ${M.sinPasar}${M.buzon ? `, buzón ${M.buzon.t ? fecha(M.buzon.t) : 'sin leer'}${M.buzon.error ? ' (' + M.buzon.error + ')' : ''}` : ''}. Notas puestas ${v.notas}, confirmadas ${v.notasOk}${v.sinNota ? ', no puesta: ' + v.sinNota : ''}${v.lista ? '. Al pedirle la lista, ' + v.lista : ''}${v.menu ? '. Al cambiar de modelo, ' + v.menu : ''}${v.error ? '. ERRORES: ' + v.error : ''}`);
     const A = p.d.ias; if (A && k.startsWith('claude')) out.push(`Panel de IAs: datos del ${A.fecha}${A.sinFicha.length ? ', SIN FICHA: ' + A.sinFicha.join(', ') : ', todos los modelos de la cuenta tienen ficha'}`);
-    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), ...(p.menu && k === conMenu ? ['', 'El menú de modelos de Claude:', '', FENCE, p.menu.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
+    const Q = Object.entries(p.d.planes || {}); if (Q.length) out.push('Planes: ' + Q.map(([a, v]) => `${NAME[a]} ${v.p} (${{ pagina: 'lo pone la página', tu: 'lo ha marcado él', quiza: 'solo se supone' }[v.de] || '?'})`).join(' · '));
+    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), ...(p.cab ? ['', 'La parte de arriba de la página (aún no se ha visto ahí qué plan tiene):', '', FENCE, p.cab.split(FENCE).join("'''"), FENCE] : []), ...(p.menu && k === conMenu ? ['', 'El menú de modelos de Claude:', '', FENCE, p.menu.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
   }
   return out.join('\n').slice(0, 64000);
 }

@@ -15,10 +15,13 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   - `sincro.js`: lo que sabe cada IA del usuario, compartido solo (textos y cuentas; se prueba con node).
   - `modelos.js`: leer y cambiar el modelo con el menú de Claude. Solo cuando el usuario lo pulsa.
   - `ias.js`: datos y HTML del panel «Qué IA usar para qué» (botón «IAs» de la barra).
+  - `info.js`: textos y HTML del panel «Qué hace esta app» (botón «Info»).
   - `content.js`: la barra, el paso de una IA a otra, las notas de la memoria y la **revisión propia**.
   - `background.js`: alarmas, versiones, **informes**, **parte de estado** y lectura del **buzón** en GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
-  y, si es mayor que la instalada, descarga el repositorio e instala la extensión nueva.
+  y, si es mayor que la instalada, descarga el repositorio e instala la extensión nueva. Antes, `reponer.ps1`
+  deja entera la carpeta desde la que Chrome carga la extensión (si falta, la repone) y evita que dos dobles clics
+  seguidos se pisen. Va dentro de un `try`: si falla, la app se abre igual.
 - `version.json`, `extension/manifest.json` y la constante `CODIGO` de `extension/background.js` llevan
   **el mismo número de versión**. `CODIGO` es imprescindible: así la extensión nota que Chrome sigue
   ejecutando un `background.js` viejo y se recarga sola.
@@ -52,6 +55,7 @@ Si la extensión no llega a arrancar, **no puede avisar de nada**: «sin avisos�
 no es lo mismo que «todo bien». La causa ya vista en las pruebas: falta la carpeta desde la que Chrome la tiene cargada
 (puede ser la de Descargas, no la de la app; la ruta está en `%LOCALAPPDATA%\ClaudeGemini\extension-cargada.txt`).
 Chrome la quita de la lista sin decir nada, pero al volver a poner la carpeta en el mismo sitio vuelve con todos sus datos.
+Desde la 2.9 lo hace sola `app/reponer.ps1`; lo que hizo queda en `%LOCALAPPDATA%\ClaudeGemini\registro.txt`.
 
 ## Pasos de cada revisión
 
@@ -87,9 +91,10 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
 7. Pasa **todas** las pruebas, desde la raíz. Cada una tiene que acabar en `FAILS: 0`. **Si falla algo, no
    publiques**: arregla y repite, o deja el aviso abierto.
    - `bash pruebas/nombres.sh` (variables que no existen; segundos)
-   - `node pruebas/sincro.js` (memoria compartida), `node pruebas/ias.js` (panel de IAs) y
-     `python3 -I pruebas/mirar.py --prueba`
-   - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 6 min)
+   - `node pruebas/sincro.js` (memoria compartida), `node pruebas/ias.js` (panel de IAs), `node pruebas/info.js`
+     (panel de la app) y `python3 -I pruebas/mirar.py --prueba`
+   - `python3 -I pruebas/lanzador.py` (ejecuta los programas de `app/` en un Windows de mentira; segundos)
+   - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 10 min)
    - `python3 -I pruebas/probar.py`, `python3 -I pruebas/modelos.py` y `python3 -I pruebas/actualizar.py`
      (3 a 5 minutos cada una; en segundo plano). Esta última instala versiones viejas y las actualiza.
    Mira siempre las capturas de `/tmp/puente-capturas`: una prueba puede pasar con la pantalla vacía.
@@ -143,11 +148,17 @@ hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueb
 
 ## Memoria e instrucciones compartidas
 
-- **Gemini**: en cada chat nuevo, detrás del mensaje del usuario va una nota con lo que se sabe de él. Cada dos
-  semanas la nota le pide que cuente todo lo que sabe («Recordar:», «Instrucción:»).
-- **Claude**: si hay algo que no sabe, va detrás del primer mensaje de un chat nuevo, una sola vez, y le pide
-  que lo guarde en su memoria. Se escribe **en el mismo Enter del usuario**, sin retenerlo, y en una línea: un
-  salto de línea metido desde fuera hace que el editor crea que se ha pulsado Enter.
+- **A Gemini**: el primer mensaje del usuario en cada chat, nuevo o ya empezado, lleva detrás una nota con lo que se
+  sabe de él. Después, en ese chat solo va lo que haya de nuevo (`sabe.gemini.chats` apunta qué se ha contado en cada
+  uno). Cada dos semanas la nota le pide que cuente todo lo que sabe («Recordar:», «Instrucción:»).
+- **A Claude**: si hay algo que no sabe, va detrás del próximo mensaje, **en el chat que sea** (hasta la 2.8 solo en los
+  nuevos, y quien sigue siempre en el mismo chat no lo recibía nunca). Va una sola vez y le pide que lo guarde en su memoria.
+  Se escribe **en el mismo Enter del usuario**, sin retenerlo, y en una línea: un salto de línea metido desde fuera hace
+  que el editor crea que se ha pulsado Enter.
+- **Dónde no va**: chats de incógnito, proyectos de Claude (su memoria puede ir aparte), mensajes que empiezan por `/`,
+  con un menú abierto o mientras la IA está respondiendo.
+- **Nunca puede dejarle sin escribir**: si con la nota el mensaje no sale, se quita sola y su siguiente Enter va sin ella.
+  Si así sí sale, llega el fallo «con la nota el mensaje no salía, y sin ella sí».
 - **De Claude a la app**: por el buzón (`[memoria] …`, el número lo dice `mirar.py`). Lo escribe Claude con lo que
   tiene en su memoria sobre el usuario: un bloque JSON con `v`: 1, `t` (fecha ISO), `datos` e `instrucciones`, una
   frase por elemento, en español. Si pasan 10 días sin ponerlo al día, la nota se lo pide a Claude en el chat.
@@ -165,17 +176,38 @@ hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueb
 
 ## El panel de las IAs
 
-`extension/ias.js` dice en qué destaca cada IA de la app y qué otras merecen la pena y por qué. Lo pidió el usuario
-en lugar de la recomendación automática de modelo, que se quitó en la 2.8 y **no hay que volver a poner**.
+`extension/ias.js` tiene tres partes: «Las que tienes» (en qué es buena cada IA **con el plan que él paga**, no en
+general), «Planes que compensan» y «Otras IAs». Lo pidió el usuario en lugar de la recomendación automática de modelo,
+que se quitó en la 2.8 y **no hay que volver a poner**.
+
+- **De qué plan habla**: `verPlan` en `content.js` lo lee de la página (Claude lo pone junto al nombre; Gemini, en un
+  letrero de arriba). Si no lo ve, el panel lo pregunta con un clic. El parte dice de dónde ha salido («Planes: …») y, si
+  en Gemini no se ha encontrado, trae «La parte de arriba de la página»: con eso, añade la forma nueva a `verPlan`.
+- **Cada plan** tiene su lista `da` (lo que trae) y cada modelo dice en qué planes entra (`en`).
 
 Se pone al día cuando `mirar.py` dice que hay modelos sin ficha o que los datos tienen más de 30 días:
 
 - Como mucho 12 búsquedas. Empieza por las páginas de la cabecera de `ias.js`, que son las oficiales.
 - Las notas son las de Artificial Analysis, todas del mismo día y con cada modelo a su esfuerzo más alto.
-- Frases cortas y sin tecnicismos. Nada que no hayas comprobado. Sin precios. Nada del usuario: es un archivo público.
+- Frases cortas y sin tecnicismos. Nada que no hayas comprobado. Nada del usuario: es un archivo público.
+- Precios, solo en `PLANES` y en `planes` de Gemini, los de España y comprobados ese día.
+- `hoy` es para avisos con fecha de final (se quitan solos). Bórralo cuando haya pasado.
 - Una ficha por familia de Claude, con la versión más nueva. Si cambia, cambia también `DE_SERIE` en `content.js`.
 - `FECHA` solo se cambia si se ha vuelto a comprobar todo. Después, `node pruebas/ias.js` y mira el panel en las
-  capturas de `fiel.py ias`.
+  capturas de `fiel.py ias planes`.
+
+## El panel de la app
+
+`extension/info.js` explica cada botón de la barra, lo que la app hace sola y lo que no hace nunca. Si se añade, se quita
+o cambia de función un botón, hay que cambiarlo ahí (`node pruebas/info.js` avisa si falta alguno). La parte «Cómo está
+ahora mismo» la calcula `estadoInfo` en `content.js`.
+
+## El programa que abre la app
+
+`app/` solo se toca hablándolo con el usuario. Si algún día hay que hacerlo: lo nuevo, en `reponer.ps1` o en otro
+archivo llamado dentro de un `try`, para que un fallo no le impida abrir la app; y `python3 -I pruebas/lanzador.py`.
+Esa prueba usa `pruebas/ps.py`, un PowerShell pequeño que entiende solo lo que usan esos archivos: caza erratas y pasos
+mal ordenados, pero no es un Windows. Los `.ps1` van en UTF-8 con BOM y saltos de línea de Windows.
 
 ## La copia fiel de Claude
 

@@ -109,6 +109,30 @@ def caso(nombre, vieja, nueva, ver, borrador=False, puentes=False, restos=False)
         check(fondo(c, uid, CODIGO) == ver, f'{nombre}: al reabrir sigue la nueva'); c.close()
     finally: shutil.rmtree(w, ignore_errors=True)
 
+def instala(ruta):
+    w = tempfile.mkdtemp(); ud, x = w + '/ud', w + '/ext'; shutil.copytree(ruta, x)
+    c = abrir(ud); t = pagina(c, 'chrome://extensions'); time.sleep(1.5); c.ev(t, "chrome.developerPrivate.updateProfileConfiguration({inDeveloperMode:true})")
+    uid = c.cmd('Extensions.loadUnpacked', {'path': x})['id']; time.sleep(1.5); c.close(); fijar(ud, uid, x)
+    c = abrir(ud); pagina(c); time.sleep(4); fondo(c, uid, "chrome.storage.local.set({gh:{repo:'a/b',token:'llave-de-prueba',status:'ok'},mem:[{id:'a',text:'Vive en Madrid',t:1,by:'gemini'}]})"); time.sleep(1)
+    return w, ud, x, uid, c
+BARRA = "!!document.querySelector('#puente-ia')"
+
+def sin_carpeta():
+    # Falta la carpeta desde la que Chrome carga la extensión (lo más probable del fallo del 23-12-2026): Chrome la quita sin decir nada.
+    # app/reponer.ps1 la vuelve a poner al abrir la app; aquí se comprueba que con eso vuelve, y con todos sus datos.
+    print('-- falta la carpeta'); w, ud, x, uid, c = instala(RAIZ + '/extension'); c.close(); shutil.rmtree(x)
+    for i in range(3): c = abrir(ud); t = pagina(c); time.sleep(3); b = c.ev(t, BARRA); c.close()
+    check(b is False, 'sin la carpeta no sale la barra')
+    shutil.copytree(RAIZ + '/extension', x); c = abrir(ud); t = pagina(c); time.sleep(6)
+    check(c.ev(t, BARRA) is True and fondo(c, uid, CODIGO) == NUEVA, 'al reponerla vuelve sola')
+    check(fondo(c, uid, "chrome.storage.local.get(['gh','mem']).then(d => d.gh.token + d.mem.length)") == 'llave-de-prueba1', 'con la llave y la memoria de siempre'); c.close(); shutil.rmtree(w, ignore_errors=True)
+
+def abierto(vieja):
+    # Los archivos cambian con Chrome abierto: sigue funcionando la de antes, y al volver a abrir entra la nueva
+    print('-- cambian los archivos con la app abierta'); w, ud, x, uid, c = instala(vieja); shutil.rmtree(x); shutil.copytree(RAIZ + '/extension', x)
+    t = pagina(c); time.sleep(5); check(c.ev(t, BARRA) is True, 'la app abierta sigue con su barra'); c.close()
+    c = abrir(ud); t = pagina(c); time.sleep(13); check(c.ev(t, BARRA) is True and fondo(c, uid, CODIGO) == NUEVA, 'al volver a abrir, la nueva'); c.close(); shutil.rmtree(w, ignore_errors=True)
+
 def de_git(commit):
     d = tempfile.mkdtemp()
     a = subprocess.run(['git', '-C', RAIZ, 'archive', commit, 'extension'], check=True, capture_output=True).stdout
@@ -117,6 +141,8 @@ def de_git(commit):
 if __name__ == '__main__':
     srv = probar.arrancar_servidor()
     try:
+        sin_carpeta(); abierto(de_git('993219b'))
+        caso('desde 2.8.1', de_git('993219b'), RAIZ + '/extension', NUEVA)
         caso('desde 2.7.0', de_git('ca0f8fa'), RAIZ + '/extension', NUEVA, restos=True)
         caso('desde 2.6.0', de_git('70c2cd0'), RAIZ + '/extension', NUEVA, puentes=True)
         caso('desde 2.1.2', de_git('b9dfee3'), RAIZ + '/extension', NUEVA)

@@ -3,9 +3,10 @@
 // que contesta. Lo usa content.js.
 //
 // Cómo funciona, sin botones ni mensajes de más:
-//  - Gemini → app: al empezar un chat, tu mensaje lleva detrás una nota de la app con lo que sabe Claude.
-//    La primera vez (y cada dos semanas) le pide también que cuente todo lo que sabe de ti.
-//  - App → Claude: si hay algo que Claude no sabe, va detrás de tu primer mensaje de un chat nuevo, una
+//  - App → Gemini: tu primer mensaje en cada chat lleva detrás una nota de la app con lo que se sabe de ti.
+//    Si después hay algo nuevo, va con el siguiente mensaje que escribas en ese chat.
+//  - Gemini → app: la primera vez (y cada dos semanas) la nota le pide que cuente todo lo que sabe de ti.
+//  - App → Claude: si hay algo que Claude no sabe, va detrás de tu próximo mensaje, en el chat que sea, una
 //    sola vez, y Claude lo guarda en su propia memoria. Lo envías tú con tu Enter de siempre.
 //  - Claude → app: del buzón (un aviso privado en tu GitHub donde Claude deja lo que tiene en su memoria).
 //    Si el buzón lleva más de 10 días sin ponerse al día, se lo pide la misma nota.
@@ -29,7 +30,9 @@ const SINCRO = (() => {
   function leerSabe(s) {
     s = s && typeof s === 'object' ? s : {};
     const uno = k => (Array.isArray(s[k]) ? { ids: s[k], instr: s.instr && s.instr[k] ? huella(s.instr[k]) : '', lista: 0 } : { ids: [], instr: '', lista: 0, ...(s[k] || {}) });
-    return { claude: uno('claude'), gemini: uno('gemini') };
+    const g = uno('gemini');
+    // chats: en qué chats de Gemini ya se ha contado, y hasta cuándo: { '/app/…': { t, i: huella de las instrucciones } }
+    return { claude: uno('claude'), gemini: { ...g, chats: g.chats && typeof g.chats === 'object' ? g.chats : {} } };
   }
   // Datos que una IA todavía no tiene: los de la otra y los tuyos, quitando los que ya sabe con otras palabras
   function falta(site, mem, sabe) {
@@ -43,7 +46,7 @@ const SINCRO = (() => {
   // En una línea, y sin «/», «@» ni «#» al empezar palabra, que en la caja de Claude abren menús
   const una = t => String(t || '').replace(/[⟦⟧]/g, '').replace(/\s+/g, ' ').replace(/(^|\s)[/@#]+(?=\S)/g, '$1').trim();
 
-  // Nota para Claude. Va en UNA línea, sin saltos: un salto de línea metido desde fuera podría hacer que
+  // Nota para Claude. corta: en un chat ya empezado, sin pedirle la lista entera. Va en UNA línea, sin saltos: un salto de línea metido desde fuera podría hacer que
   // el editor de Claude lo tomara por un Enter y enviara el mensaje. null si no hay nada que decirle.
   function notaClaude({ mem, sabe, instr, corta = false, ahora = Date.now() }) {
     const nuevos = falta('claude', mem, sabe), datos = [], ids = []; let largo = 0;
@@ -59,18 +62,23 @@ const SINCRO = (() => {
     if (pide) p.push(PEDIR);
     return { texto: `${INI} ${p.join(' ')} ${FIN}`, ids, instr: reglas.length && una(instr) ? huella(instr) : '', pide, n: ids.length };
   }
-  // Nota para Gemini: va entera en cada chat nuevo, porque su memoria no es fiable. project: instrucciones del proyecto
-  function notaGemini({ mem, sabe, instr, project, ahora = Date.now() }) {
-    const out = [`${INI} Nota de mi app con lo que ya sabéis de mí Claude y tú. Tenla en cuenta, pero no la comentes ni la resumas.`];
-    const reglas = [una(instr), ...mem.filter(m => m.k === 'i').map(m => una(m.text))].filter(Boolean);
+  // Nota para Gemini: va entera una vez en cada chat, porque su memoria no es fiable. project: instrucciones
+  // del proyecto. En un chat ya empezado (viejo) solo se pone si hay algo que decir; y si en ese chat ya se
+  // contó (dado: { t, i }), solo lo que haya de nuevo desde entonces. null: no hace falta nota.
+  function notaGemini({ mem, sabe, instr, project, viejo = false, dado = null, ahora = Date.now() }) {
+    const hi = una(instr) ? huella(instr) : '';
+    if (dado) mem = mem.filter(m => m.t > dado.t && m.by !== 'gemini');   // lo que contó él mismo ya lo sabe
+    const out = [`${INI} Nota de mi app con lo que ya sabéis de mí Claude y tú${dado ? ' (solo lo nuevo)' : ''}. Tenla en cuenta, pero no la comentes ni la resumas.`];
+    const reglas = [dado && dado.i === hi ? '' : una(instr), ...mem.filter(m => m.k === 'i').map(m => una(m.text))].filter(Boolean);
     if (reglas.length) out.push('[Cómo quiero que me respondas]\n' + quitarIguales(reglas).map(t => '- ' + t).join('\n').slice(0, 3000));
-    if (project && una(project.instr)) out.push(`[Instrucciones del proyecto «${project.name}»]\n` + project.instr.trim());
+    if (!dado && project && una(project.instr)) out.push(`[Instrucciones del proyecto «${project.name}»]\n` + project.instr.trim());
     const datos = mem.filter(m => m.k !== 'i');
     if (datos.length) { let l = ''; for (const m of datos) { const x = `- (${NOMBRE[m.by] || 'yo'}) ${una(m.text)}\n`; if (l.length + x.length > 6000) break; l += x; } out.push('[Lo que sabéis de mí. Entre paréntesis, quién lo recordó]\n' + l.trim()); }
     const pide = caducada('gemini', sabe, ahora);
-    out.push(pide ? PEDIR : 'Si en este mensaje te cuento algo nuevo y duradero sobre mí, termina tu respuesta con una línea que empiece por «Recordar:» y el dato. Si no, no pongas nada.');
+    if (viejo && !pide && out.length === 1) return null;
+    out.push(pide ? PEDIR : 'Si en este chat te cuento algo nuevo y duradero sobre mí, termina esa respuesta con una línea que empiece por «Recordar:» y el dato. Si no, no pongas nada.');
     out.push(FIN);
-    return { texto: out.join('\n\n'), pide };
+    return { texto: out.join('\n\n'), pide, t: ahora, i: hi };
   }
   function quitarIguales(l) { const o = []; for (const t of l) if (!o.some(x => parecidos(x, t))) o.push(t); return o; }
 

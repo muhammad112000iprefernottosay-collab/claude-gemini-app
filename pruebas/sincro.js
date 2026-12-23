@@ -33,4 +33,16 @@ ok(S.poner([], 'gemini', { datos: ['Vive en Madrid'], instrucciones: [] }, { gon
 let q = S.leerLineas('Aquí tienes.\nRecordar: nada'); ok(q.nada && !q.datos.length && !S.leerLineas('Aquí tienes.').nada, '«Recordar: nada» no es lo mismo que no contestar');
 q = S.leerLineas('«Recordar:» Vive en Madrid\n- **Recordar:** Estudia\nInstrucción: Tutéame'); ok(q.datos.join() === 'Vive en Madrid,Estudia' && q.instrucciones.join() === 'Tutéame' && !q.nada, 'lee las líneas aunque vengan con comillas, guion o negrita');
 ok(g.texto.includes('«Recordar: nada»') && !/[\n\r]/.test(S.notaClaude({ mem: [], sabe: S.leerSabe({}), instr: '' }).texto), 'siempre pide al menos una línea, y a Claude le sigue llegando en una sola');
+// En un chat ya empezado
+const sg = S.leerSabe({ gemini: { lista: t } }), v1 = S.notaGemini({ mem, sabe: sg, instr: 'Háblame de tú', viejo: true });
+ok(v1 && /Tiene una app/.test(v1.texto) && !v1.pide && v1.i === S.huella('Háblame de tú'), 'chat viejo de Gemini: la primera vez se le cuenta todo');
+const dado = { t: v1.t + 1, i: v1.i }, nv = (m, instr = 'Háblame de tú', sb = sg) => S.notaGemini({ mem: mem.concat(m), sabe: sb, instr, viejo: true, dado });
+ok(nv([]) === null, 'si no hay nada nuevo, no se pone nada');
+const v2 = nv([{ id: '8', text: 'Se ha mudado a Cádiz', by: 'claude', t: v1.t + 9 }]); ok(v2 && /Cádiz/.test(v2.texto) && !/Madrid|Tiene una app|Háblame de tú/.test(v2.texto) && /solo lo nuevo/.test(v2.texto), 'después, solo lo nuevo');
+ok(nv([{ id: '8', text: 'Se ha mudado a Cádiz', by: 'gemini', t: v1.t + 9 }]) === null, 'lo que contó él mismo no se le repite');
+ok(/de usted/.test((nv([], 'Háblame de usted') || {}).texto || ''), 'si cambias las instrucciones, se le pasan');
+ok(nv([], undefined, S.leerSabe({})).pide, 'y si toca pedirle la lista, se le pide aunque no haya nada nuevo');
+ok(S.notaGemini({ mem: [], sabe: sg, instr: '', viejo: true }) === null && S.notaGemini({ mem: [], sabe: sg, instr: '' }) !== null, 'sin nada que contar, en un chat viejo no se pone nada');
+ok(S.leerSabe({ gemini: { lista: 5 } }).gemini.chats && S.leerSabe(null).gemini.chats && Object.keys(S.leerSabe({ gemini: { chats: { '/app/x': { t: 1, i: '' } } } }).gemini.chats).length === 1, 'recuerda en qué chats se ha contado');
+ok(S.notaClaude({ mem: [], sabe: S.leerSabe({}), instr: '', corta: true }) === null && !S.notaClaude({ mem, sabe: S.leerSabe({}), instr: '', corta: true }).pide, 'a Claude, en un chat ya empezado, no se le pide la lista entera');
 console.log('\nFAILS:', mal); process.exit(mal ? 1 : 0);
