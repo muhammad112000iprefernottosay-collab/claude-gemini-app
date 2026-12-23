@@ -3,7 +3,7 @@
 importScripts('shared.js', 'sincro.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.7.0';
+const CODIGO = '2.8.0';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
@@ -263,6 +263,7 @@ async function leerElBuzon(ya) {
   const { gh = {}, buzon: antes = {} } = await chrome.storage.local.get(['gh', 'buzon']);
   if (!gh.token || !gh.repo) return { ok: false, msg: 'sin llave' };
   if (!ya && antes.leido && Date.now() - antes.leido < 3 * 60 * 1000) return { ok: true, reciente: true };
+  await leerTarea(gh).catch(() => {});
   let b = null, error = '';
   try {
     if (antes.n) { const r = await con(gh, '/issues/' + antes.n); if (r.ok) { const j = await r.json(); if (j.title === SINCRO.BUZON) b = j; } }
@@ -282,6 +283,20 @@ async function leerElBuzon(ya) {
   return { ok: !error, msg: error };
 }
 
+/* =================== La tarea diaria =================== */
+// Claude revisa los avisos una vez al día y apunta en este otro aviso cuándo ha pasado y qué ha visto
+// (pruebas/mirar.py). Aquí se lee para enseñarlo en Ajustes: la primera tarea se borró y nadie se enteró.
+const TAREA = '[tarea] Revisión diaria';
+async function leerTarea(gh) {
+  const { tarea: antes = {} } = await chrome.storage.local.get('tarea');
+  let i = null;
+  if (antes.n) { const r = await con(gh, '/issues/' + antes.n); if (r.ok) { const j = await r.json(); if (j.title === TAREA) i = j; } }
+  if (!i) { const r = await con(gh, '/issues?state=all&per_page=100&sort=updated'); if (!r.ok) return; i = (await r.json()).find(x => x.title === TAREA) || null; }
+  let d = null; try { d = JSON.parse(String(i && i.body).match(/\{[\s\S]*\}/)[0]); } catch (e) {}
+  const t = d && Date.parse(d.t);
+  await chrome.storage.local.set({ tarea: { n: i ? i.number : 0, t: t && t < Date.now() + 864e5 ? t : 0, que: d ? String(d.que || '').slice(0, 200) : '' } });
+}
+
 /* =================== Parte de estado =================== */
 // Un solo aviso, «[estado] …», que se va actualizando con cómo ha ido cada página, también si va bien.
 const ESTADO = '[estado] Claude + Gemini';
@@ -290,8 +305,8 @@ function estado(m) { const p = turno.then(() => ponerEstado(m)); turno = p.catch
 async function ponerEstado(m) {
   const { gh = {}, partes = {} } = await chrome.storage.local.get(['gh', 'partes']);
   const k = m.site + ' · ' + m.kind, antes = partes[k];
-  const firma = x => x && JSON.stringify([x.d.ver, Object.entries(x.d.checks).map(([a, v]) => a + v.st).sort(), x.d.limpieza && [x.d.limpieza.aLaVista, x.d.limpieza.error], x.d.memoria.claude, x.d.memoria.gemini, x.d.visto.notasOk, x.d.visto.sinNota, x.d.visto.error]);
-  partes[k] = { d: m.d, caja: String(m.caja || '').slice(0, 13000), mensaje: String(m.mensaje || '').slice(0, 5000), t: Date.now() };
+  const firma = x => x && JSON.stringify([x.d.ver, Object.entries(x.d.checks).map(([a, v]) => a + v.st).sort(), x.d.limpieza && [x.d.limpieza.aLaVista, x.d.limpieza.error], x.d.memoria.claude, x.d.memoria.gemini, x.d.visto.notasOk, x.d.visto.sinNota, x.d.visto.error, x.d.visto.lista, x.d.visto.menu, (x.d.menu || {}).con, x.menu]);
+  partes[k] = { d: m.d, caja: String(m.caja || '').slice(0, 13000), mensaje: String(m.mensaje || '').slice(0, 5000), menu: String(m.menu || '').slice(0, 9000), t: Date.now() };
   await chrome.storage.local.set({ partes });
   if (!gh.token || !gh.repo) return { ok: false, msg: 'sin llave' };
   if (antes && firma(antes) === firma(partes[k]) && Date.now() - (gh.estadoAt || 0) < 30 * 60 * 1000) return { ok: true, igual: true };
@@ -313,14 +328,16 @@ async function ponerEstado(m) {
 function textoEstado(partes) {
   const V = { ok: '✓', aviso: '~', fallo: '✗' }, ks = Object.keys(partes).sort((a, b) => partes[b].t - partes[a].t), max = Math.max(...ks.map(k => partes[k].t));
   const fecha = t => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + 'Z';
+  const conMenu = ks.find(k => partes[k].menu);   // una vez basta: el aviso tiene un tope de tamaño
   const out = ['<!-- estado-puente v1 -->', `Último parte: **${fecha(max)}** · app **${partes[ks[0]].d.ver}**`, ''];
   for (const k of ks) {
     const p = partes[k], c = Object.entries(p.d.checks || {}), L = p.d.limpieza;
     out.push(`### ${k} · ${p.d.ver} · ${fecha(p.t)}`, c.map(([a, v]) => `${V[v.st] || '?'} ${a}${v.st !== 'ok' && v.como ? ` (${v.como})` : ''}`).join(' · ') || 'sin comprobar nada');
     if (L) out.push(`Puentes: a la vista ${L.aLaVista}, vistos ${L.vistos}, quitados ${L.quitados}, del borrador ${L.ls + L.idb}, sin poder quitar ${L.quedan || 0}${L.error ? ', error: ' + L.error : ''}`);
     const M = p.d.memoria, v = p.d.visto;
-    out.push(`Memoria: Claude ${M.claude}, Gemini ${M.gemini}, tuyas ${M.tu}, sin pasar a Claude ${M.sinPasar}${M.buzon ? `, buzón ${M.buzon.t ? fecha(M.buzon.t) : 'sin leer'}${M.buzon.error ? ' (' + M.buzon.error + ')' : ''}` : ''}. Notas puestas ${v.notas}, confirmadas ${v.notasOk}${v.sinNota ? ', no puesta: ' + v.sinNota : ''}${v.error ? '. ERRORES: ' + v.error : ''}`);
-    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
+    out.push(`Memoria: Claude ${M.claude}, Gemini ${M.gemini}, tuyas ${M.tu}, sin pasar a Claude ${M.sinPasar}${M.buzon ? `, buzón ${M.buzon.t ? fecha(M.buzon.t) : 'sin leer'}${M.buzon.error ? ' (' + M.buzon.error + ')' : ''}` : ''}. Notas puestas ${v.notas}, confirmadas ${v.notasOk}${v.sinNota ? ', no puesta: ' + v.sinNota : ''}${v.lista ? '. Al pedirle la lista, ' + v.lista : ''}${v.menu ? '. Al cambiar de modelo, ' + v.menu : ''}${v.error ? '. ERRORES: ' + v.error : ''}`);
+    const A = p.d.ias; if (A && k.startsWith('claude')) out.push(`Panel de IAs: datos del ${A.fecha}${A.sinFicha.length ? ', SIN FICHA: ' + A.sinFicha.join(', ') : ', todos los modelos de la cuenta tienen ficha'}`);
+    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), ...(p.menu && k === conMenu ? ['', 'El menú de modelos de Claude:', '', FENCE, p.menu.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
   }
   return out.join('\n').slice(0, 64000);
 }
@@ -340,6 +357,14 @@ chrome.alarms.clear('selfReload'); // la usaba la 2.1.2
   await chrome.storage.local.set({ hecho27: true, ...(Array.isArray(mem) ? { mem: mem.filter(m => !(m.by === 'tu' && PUENTE.norm(m.text) === 'informes')) } : {}) });
   await chrome.storage.local.remove(['juntar', 'avisoJuntar']);   // de la 2.6
 })().catch(() => {}).finally(() => setTimeout(() => buzon(false).catch(() => {}), 1200));
+// Una sola vez: restos de la recomendación de modelo, que se quitó en la 2.8
+(async () => {
+  const { cfg, hecho28, saludOk } = await chrome.storage.local.get(['cfg', 'hecho28', 'saludOk']);
+  if (hecho28) return;
+  if (cfg) delete cfg.recomendar;
+  if (saludOk && saludOk.claude) delete saludOk.claude.recomendacion;
+  await chrome.storage.local.set({ hecho28: true, ...(cfg ? { cfg } : {}), ...(saludOk ? { saludOk } : {}) });
+})().catch(() => {});
 // Normalmente lo pide antes la página (checkFondo en content.js), cuando ya está cargada. Esto es
 // el plan B, con espera: recargar mientras se abre una página la dejaría sin la barra.
 setTimeout(selfReload, 20000);

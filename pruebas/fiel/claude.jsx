@@ -8,6 +8,8 @@
 //   burbuja:  párrafos de tu mensaje      varios|uno
 //   respuesta: cómo salen las líneas      parrafos|lineas|lista
 //   quitacss: true -> la página borra los <style> ajenos del <head>
+//   menu:     menú del modelo             entero|partes  (partes: primero solo la fila puesta y, «retraso» ms después, el resto)
+//   fable:    qué pasa con Fable 5.2      normal|apagado|pregunta  (pregunta: Claude abre una ventana antes de ponerlo)
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createPortal } from 'react-dom';
@@ -19,7 +21,7 @@ import { HardBreak } from '@tiptap/extension-hard-break';
 import { Placeholder } from '@tiptap/placeholder';
 import { UndoRedo } from '@tiptap/undo-redo';
 
-const OPC = { ficha: 'texto', borrador: 'ls', envio: 'editor', burbuja: 'varios', respuesta: 'parrafos', quitacss: false, separador: '\n\n', ...JSON.parse(localStorage.getItem('fiel') || '{}') };
+const OPC = { ficha: 'texto', borrador: 'ls', envio: 'editor', burbuja: 'varios', respuesta: 'parrafos', quitacss: false, menu: 'partes', retraso: 90, fable: 'normal', separador: '\n\n', ...JSON.parse(localStorage.getItem('fiel') || '{}') };
 window.__opc = OPC;
 const ruta = () => location.pathname.replace(/\/+$/, '') || '/';
 const idChat = () => (ruta().match(/^\/chat\/([\w-]+)/) || [])[1] || null;
@@ -109,7 +111,9 @@ async function enviar(texto, limpiar) {
 }
 
 /* ---------- Modelo ---------- */
-const MODS = ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5', 'Opus 5.5'], NIV = ['Bajo', 'Medio', 'Alto', 'Extra alto', 'Máximo'];
+// Como en el parte real del 23-12-2026: arriba la fila puesta y los últimos; el resto en «Más modelos»
+const MODS = ['Fable 5.2', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5'], MAS = ['Fable 5.1', 'Fable 5', 'Opus 5.5', 'Opus 5', 'Opus 4.8', 'Opus 4.7', 'Opus 4.6', 'Opus 3', 'Sonnet 5.5', 'Sonnet 5'], NIV = ['Bajo', 'Medio', 'Alto', 'Extra alto', 'Máximo'];
+const idMod = x => x === 'Opus 3' ? 'claude-3-opus-20240229' : 'claude-' + x.toLowerCase().replace(/[ .]/g, '-');
 const leeMod = () => JSON.parse(localStorage.getItem('fmod') || '{"m":"Opus 5.6","e":"Alto"}');
 const MODELO = () => { const x = leeMod(); return { ...x, texto: x.m + ' ' + x.e }; };
 window.etiqueta = () => MODELO().texto;
@@ -187,18 +191,32 @@ function Caja({ inicio }) {
       <button className="shell-button select-none" type="button" aria-expanded="false" aria-haspopup="menu"><span>Automático</span></button></div></div>
   </fieldset></form>;
 }
+const CAJA = { background: '#fff', border: '1px solid #999', padding: 6, width: 210 };
+function Fila({ x, m }) {
+  const apagada = x === 'Fable 5.2' && OPC.fable === 'apagado';
+  const pon = () => apagada ? null : x === 'Fable 5.2' && OPC.fable === 'pregunta' ? E.set({ menu: false, sub: false, pregunta: x }) : ponMod({ m: x, e: 'Medio' });
+  return <div role="menuitemradio" className="cds-reset cds-list-row cds-menu-row" data-model-id={idMod(x)} aria-checked={m.m === x} aria-disabled={apagada || undefined} data-disabled={apagada ? '' : undefined} tabIndex={-1} onClick={pon}>
+    <span className="flex flex-1 flex-col min-w-0"><span className="truncate"><span className="flex min-w-0 items-center"><span className="truncate">{x}</span></span></span><span className="text-xs">Para tareas</span></span></div>;
+}
 function MenuModelo() {
-  const ab = usa(s => s.menu), sub = usa(s => s.sub); usa(s => s.mv);
-  useEffect(() => { if (!ab) return; const k = e => { if (e.key === 'Escape') E.set({ menu: false, sub: false }); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, [ab]);
+  const ab = usa(s => s.menu), sub = usa(s => s.sub), [todo, setTodo] = useState(false); usa(s => s.mv);
+  useEffect(() => { if (!ab) return setTodo(false); const t = OPC.menu === 'partes' ? setTimeout(() => setTodo(true), OPC.retraso) : setTodo(true); const k = e => { if (e.key === 'Escape') E.set({ menu: false, sub: false }); }; document.addEventListener('keydown', k); return () => { clearTimeout(t); document.removeEventListener('keydown', k); }; }, [ab]);
   if (!ab) return null;
-  const m = leeMod();
-  return createPortal(<div data-base-ui-portal=""><div role="menu" style={{ position: 'fixed', right: 20, bottom: 70, background: '#fff', border: '1px solid #999', padding: 6 }}>
-    {MODS.slice(0, 3).map(x => <div key={x} role="menuitemradio" aria-checked={m.m === x} tabIndex={-1} onClick={() => ponMod({ m: x, e: 'Medio' })}><div>{x}</div><div>Para tareas</div></div>)}
-    <div role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'e'} tabIndex={-1} onPointerEnter={() => E.set({ sub: 'e' })} onMouseEnter={() => E.set({ sub: 'e' })}>Esfuerzo <span>{m.e}</span></div>
-    <div role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'm'} tabIndex={-1} onPointerEnter={() => E.set({ sub: 'm' })} onMouseEnter={() => E.set({ sub: 'm' })}>Más modelos</div>
-  </div>
-    {sub && <div role="menu" style={{ position: 'fixed', right: 220, bottom: 70, background: '#fff', border: '1px solid #999', padding: 6 }}>{sub === 'e' ? NIV.map(x => <div key={x} role="menuitemradio" aria-checked={m.e === x} tabIndex={-1} onClick={() => ponMod({ e: x })}>{x}</div>) : MODS.slice(3).map(x => <div key={x} role="menuitemradio" tabIndex={-1} onClick={() => ponMod({ m: x, e: 'Medio' })}>{x}</div>)}</div>}
+  const m = leeMod(), otras = MODS.filter(x => x !== m.m);
+  return createPortal(<div id="_r_ih_"><div className="cds-root pointer-events-auto"><div role="presentation" /><div className="cds-popup-room-beside" role="presentation" style={{ position: 'fixed', right: 20, bottom: 70 }}><span />
+    <div role="menu" className="grow cds-reset" data-open="" data-cds-list="" style={CAJA}><div className="cds-menu-scroller overflow-y-auto"><div role="group"><Fila x={m.m} m={m} />{todo && <>
+      {OPC.fable !== 'normal' && <button type="button">Fable se paga con créditos de uso</button>}
+      {otras.map(x => <Fila key={x} x={x} m={m} />)}</>}</div>
+      {todo && <><div role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'e'} tabIndex={-1} onPointerEnter={() => E.set({ sub: 'e' })} onMouseEnter={() => E.set({ sub: 'e' })}>Esfuerzo <span>{m.e}</span></div>
+      <div role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'm'} tabIndex={-1} onPointerEnter={() => E.set({ sub: 'm' })} onMouseEnter={() => E.set({ sub: 'm' })}>Más modelos</div></>}</div></div></div></div>
+    {sub && <div role="menu" style={{ ...CAJA, position: 'fixed', right: 260, bottom: 70 }}>{sub === 'e' ? NIV.map(x => <div key={x} role="menuitemradio" aria-checked={m.e === x} tabIndex={-1} onClick={() => ponMod({ e: x })}>{x}</div>) : MAS.map(x => <Fila key={x} x={x} m={m} />)}</div>}
   </div>, document.getElementById('portal-root'));
+}
+// La ventana que abre Claude cuando un modelo se paga aparte
+function Pregunta() {
+  const x = usa(s => s.pregunta); if (!x) return null;
+  return createPortal(<div role="dialog" aria-label="Créditos de uso" style={{ position: 'fixed', left: 400, top: 200, background: '#fff', border: '1px solid #999', padding: 20 }}><h2>{x} se paga con créditos de uso</h2>
+    <button type="button" id="creditos" onClick={() => { window.__pagado = true; E.set({ pregunta: null }); ponMod({ m: x, e: 'Medio' }); }}>Usar créditos</button><button type="button" id="cancelar" onClick={() => E.set({ pregunta: null })}>Cancelar</button></div>, document.getElementById('portal-root'));
 }
 
 /* ---------- Mensajes ---------- */
@@ -232,7 +250,7 @@ function App() {
           <div className="_lvj0g" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}><div role="feed" data-testid="transcript-list" style={{ flex: 1, overflow: 'auto', padding: 20 }}><div><div className="shell-turn" /><div className="shell-turn" />{s.conv.map((x, i) => x.r === 'u' ? <Mio key={i} x={x} /> : <Suyo key={i} x={x} />)}</div></div>
             <div id="dock" className="_lvj0q" style={{ padding: 20 }}><Caja key={id} /></div></div></main>
         : <main className="_lvj00i _lvj0m" style={{ height: '100%', display: 'grid', placeContent: 'center' }}><header role="toolbar"><a role="button" href="/new?incognito=true">◌</a></header><div className="_lvj0aw"><div className="_lvj0na" style={{ width: 680 }}><div data-testid="greeting"><span className="select-none">Buenas noches</span></div><div style={{ display: 'contents' }}><div style={{ display: 'contents' }}><Caja key="new" inicio /></div></div></div></div></main>}
-    </div></div></div><MenuModelo />
+    </div></div></div><MenuModelo /><Pregunta />
     {createPortal(<><span className="sr-only" role="status" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden' }}><span>{s.voz}</span></span>{s.toast && <div className="cds-toast-viewport" role="region"><div className="cds-toast" role="dialog" style={{ position: 'fixed', top: 10, right: 10, background: '#fff', border: '1px solid #999' }}><h2 className="cds-toast-title"><span>{s.toast}</span></h2></div></div>}</>, document.getElementById('avisos'))}</>;
 }
 if (OPC.quitacss) new MutationObserver(ms => { for (const x of ms) for (const n of x.addedNodes) if (n.tagName === 'STYLE' && !n.id) n.remove(); }).observe(document.head, { childList: true });

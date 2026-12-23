@@ -1,7 +1,7 @@
 // Se ejecuta dentro de claude.ai y gemini.google.com (las páginas reales).
 // Añade: barra para cambiar de IA, chats y proyectos compartidos, lo que sabe cada IA de ti compartido
-// solo (sincro.js), recomendación de modelo (recomendar.js) y el paso de una IA a la otra cuando se
-// acaba el uso. Los archivos «puente» antiguos los quita limpieza.js.
+// solo (sincro.js), selector rápido de modelo y esfuerzo (modelos.js), el panel de en qué destaca cada
+// IA (ias.js) y el paso de una IA a la otra cuando se acaba el uso. Los «puente» antiguos los quita limpieza.js.
 // En Claude nunca envía mensajes por su cuenta (sus condiciones no lo permiten): lo que añade va detrás
 // del mensaje que envías tú con tu Enter, sin retenerlo.
 (() => {
@@ -35,7 +35,7 @@
   const hhmm = t => new Date(t).toLocaleString('es-ES', { weekday: (t - Date.now() > 20 * 3600 * 1000) ? 'long' : undefined, hour: '2-digit', minute: '2-digit' });
 
   // Lo que ha ido pasando en esta página, para la revisión propia
-  const VISTO = { rec: 0, notas: 0, notasOk: 0, sinNota: '', error: '' };
+  const VISTO = { lista: '', notas: 0, notasOk: 0, sinNota: '', error: '' };
   const apuntarError = (donde, e) => { const t = donde + ': ' + String(e && e.message || e).slice(0, 120); if (!VISTO.error.includes(t)) VISTO.error = (VISTO.error ? VISTO.error + ' | ' : '') + t; VISTO.error = VISTO.error.slice(0, 600); };
   let D = null; // copia de los datos guardados
   async function refresh() { if (!alive()) return D; try { D = await PUENTE.get(); } catch (e) {} renderBar(); return D; }
@@ -76,7 +76,7 @@
     .mini i{width:7px;height:7px;border-radius:50%;display:block}
     .chip{position:fixed;top:48px;left:50%;transform:translateX(-50%);background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--ot);border-radius:12px;box-shadow:0 6px 20px #0000002a;padding:7px 8px 7px 12px;font-size:13px;display:flex;align-items:center;gap:8px;max-width:min(560px,94vw)}
     .chip button{border:0;background:none;color:var(--mut);font-size:15px;padding:0 4px}
-    .panel{position:fixed;top:0;right:0;width:min(390px,100vw);height:100vh;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 40px #00000030;display:flex;flex-direction:column}
+    .panel{position:fixed;top:0;right:0;width:min(390px,100%);height:100vh;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 40px #00000030;display:flex;flex-direction:column}
     .ph{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 8px}
     .ph b{font-size:16px}.ph small{color:var(--mut);font-weight:400;margin-left:6px;font-size:12px}
     .x{border:0;background:none;font-size:22px;line-height:1;color:var(--mut);width:32px;height:32px;border-radius:8px}
@@ -118,9 +118,6 @@
     .banner{position:fixed;top:52px;left:50%;transform:translateX(-50%);width:min(560px,94vw);background:var(--bg);border:1px solid var(--line);border-left:5px solid var(--ot);border-radius:14px;box-shadow:0 14px 44px #00000040;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
     .banner b{font-size:15px}
     .banner .bb{display:flex;gap:8px;flex-wrap:wrap}
-    .rec{position:fixed;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;padding:4px 11px;font-size:12.5px;box-shadow:0 3px 12px #0000001f;white-space:nowrap}
-    .rec span,.rec i{color:var(--mut);font-style:normal}.rec u{margin-left:5px;color:#b8482a;font-weight:600;text-decoration:none}
-    .rec:not(:disabled){cursor:pointer}.rec:not(:disabled):hover{border-color:var(--c)}.rec:disabled{opacity:.85}
     .sel{position:fixed;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 44px #00000040;padding:10px;max-width:calc(100vw - 16px);overflow:auto}
     .sel{width:min(400px,calc(100vw - 16px));padding:12px}
     .sel .st{font-size:12px;font-weight:600;color:var(--mut);margin:0 2px 6px}
@@ -128,13 +125,18 @@
     .sel .c{border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:9px;height:34px;font-size:13px;padding:0 12px;cursor:pointer}
     .sel .c:hover{background:var(--soft);border-color:var(--mut)}
     .sel .c.on,.sel .c.on:hover{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
-    .sel .c.re{outline:2px solid var(--c);outline-offset:1px}
-    .sel .recbtn{width:100%;text-align:left;border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:9px;padding:8px 11px;font-size:13px}
-    .sel .recbtn span{color:var(--mut)}.sel .recbtn u{float:right;color:#b8482a;font-weight:600;text-decoration:none}
-    .sel .recbtn:not(:disabled){cursor:pointer}.sel .recbtn:not(:disabled):hover{border-color:var(--c)}
+    .sel .c.va{animation:late .7s ease-in-out infinite alternate}
+    @keyframes late{to{opacity:.45}}
+    @media (prefers-reduced-motion:reduce){.sel .c.va{animation:none;opacity:.6}}
+    .sel .av{margin:-5px 2px 12px;font-size:12px;line-height:1.4;color:var(--mut)}
+    .sel .lk{border:0;border-top:1px solid var(--line);background:none;width:100%;text-align:left;margin-top:12px;padding:10px 2px 0;font-size:13px;text-decoration:underline;text-decoration-color:var(--mut);text-underline-offset:3px}
+    .sel .lk:hover{text-decoration-color:var(--ink)}
     .toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,8px);background:#1c1c1f;color:#fff;border-radius:12px;padding:9px 16px;font-size:13.5px;opacity:0;pointer-events:none;transition:.2s;max-width:min(560px,92vw);text-align:center}
     .toast.on{opacity:1;transform:translate(-50%,0)}
     .pill{position:fixed;border:0;background:#1c1c1f;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px #0004}
+    .w{--ct:#b0421f;--gt:#1f5fbf}
+    @media (prefers-color-scheme:dark){.w{--ct:#f0906f;--gt:#8ab4f8}}
+    ${IAS.css}
   </style>
   <div class="w">
     <div class="bar" id="bar" hidden>
@@ -145,6 +147,7 @@
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
       <button class="mode" id="mode" title="Cambiar entre automático y manual"></button>
+      <button class="mode" id="iasb" title="En qué destaca cada IA" aria-expanded="false">IAs</button>
       <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
       <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
     </div>
@@ -161,7 +164,11 @@
       </div>
       <div class="body" id="pbody"></div>
     </div>
-    <button class="rec" id="rec" hidden></button>
+    <div class="panel ias" id="ias" hidden role="dialog" aria-label="Qué IA usar para qué">
+      <div class="ph"><b>Qué IA usar para qué</b><button class="x" id="iasx" aria-label="Cerrar">×</button></div>
+      <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="otras">Otras que merecen la pena</button></div>
+      <div class="body" id="iasc" tabindex="-1"></div>
+    </div>
     <div class="sel" id="sel" hidden role="dialog" aria-label="Elegir modelo y esfuerzo"></div>
     <div class="banner" id="banner" hidden role="alert"></div>
     <button class="pill" id="pill" hidden>Guardar en la memoria</button>
@@ -177,7 +184,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
   }
   function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
-  stopKeys($('panel')); stopKeys($('banner'));
+  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias'));
 
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
@@ -449,7 +456,7 @@
     await sleep(700);
     if (pd.mode === 'send') {
       const ok = await insertText(ed, full, true);
-      funcCheck('insertar', ok);
+      funcCheck('insertar', ok); if (SINCRO.pideLista(pd.text)) pedida = true;
       if (!ok) { copyBanner(full, pd.from); return true; }
       await sleep(300);
       const before = PIEZAS.all('user').length;
@@ -482,6 +489,7 @@
   // Al enviar en Gemini: la conversación que viene de Claude va delante; la nota de la app, detrás.
   async function deliverGemini(ed, txt) {
     const pre = prepend, nt = pre ? null : nota; prepend = nota = null; hideChip();
+    if (nt && nt.pide) pedida = true;
     const ok = await insertText(ed, pre ? pre.text + '\n\n' + txt : txt + '\n\n' + nt.texto, true);
     funcCheck('insertar', ok);
     if (!ok) {
@@ -511,7 +519,7 @@
       switchTo('gemini', { reason: 'limit', question: txt });
       return true;
     }
-    if (SITE === 'claude') { apuntarNivel(txt); ponerNota(e, ed); }   // el Enter sigue su camino
+    if (SITE === 'claude') ponerNota(e, ed);   // el Enter sigue su camino
     return false;
   }
   document.addEventListener('keydown', e => {
@@ -526,114 +534,65 @@
     if (b && PIEZAS.is('send', b)) interceptSend(e);
   }, true);
 
-  /* =================== Modelo y esfuerzo en Claude: recomendación y selector rápido =================== */
-  // La recomendación solo se enseña. El modelo cambia únicamente cuando el usuario pulsa una casilla
-  // del selector o la propia recomendación. Aquí no se toca nunca el Enter ni el botón de enviar.
-  // Nivel que da recomendar.js (0 a 6) → modelo y esfuerzo
-  const NIVELES = [['haiku', 'bajo'], ['sonnet', 'bajo'], ['sonnet', 'medio'], ['sonnet', 'alto'], ['opus', 'alto'], ['opus', 'extra'], ['opus', 'max']];
-  const DE_SERIE = ['Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Haiku 5.5'];
+  /* =================== Modelo y esfuerzo en Claude: selector rápido =================== */
+  // El modelo cambia únicamente cuando el usuario marca una casilla del selector. Aquí no se toca nunca
+  // el Enter ni el botón de enviar.
+  const DE_SERIE = ['Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5', 'Opus 5.5'];
+  const ORDEN = ['opus', 'sonnet', 'haiku', 'fable', 'mythos'];   // Fable al final: en el plan Pro se paga aparte
   const mayus = t => t[0].toUpperCase() + t.slice(1);
-  let menuVisto = { modelos: [], niveles: {}, t: 0 };
-  const md = { adjunto: false };
+  // La lista de tu cuenta. ver: con qué versión de la app se leyó. foto: cómo es ese menú por dentro
+  let menuVisto = { modelos: [], niveles: {}, t: 0, ver: '', foto: '' };
   async function menuCargar() { try { const { menuModelos } = await chrome.storage.local.get('menuModelos'); if (menuModelos) menuVisto = { ...menuVisto, ...menuModelos }; } catch (e) {} }
   function menuApuntar(cambio) {
     const v = MODELOS.visto;
     let m = cambio.completo && v.modelos.length ? v.modelos : [...new Set((menuVisto.modelos.length ? menuVisto.modelos : DE_SERIE).concat(v.modelos))];
     if (cambio.quitar) m = m.filter(x => x !== cambio.quitar);
-    menuVisto = { modelos: m, niveles: { ...menuVisto.niveles, ...v.niveles }, t: cambio.completo ? Date.now() : menuVisto.t };
+    menuVisto = { modelos: m, niveles: { ...menuVisto.niveles, ...v.niveles }, t: cambio.completo ? Date.now() : menuVisto.t, ver: cambio.completo ? VER : menuVisto.ver, foto: MODELOS.fotoMenu || menuVisto.foto };
     if (alive()) chrome.storage.local.set({ menuModelos: menuVisto }).catch(() => {});
   }
   function listaModelos() {
     const a = MODELOS.leer(), n = new Set(menuVisto.modelos.length ? menuVisto.modelos : DE_SERIE);
     if (a) n.add(a.nombre);
-    return [...n].map(x => MODELOS.modeloDe(x)).filter(Boolean).sort((x, y) => MODELOS.FAM.indexOf(y.fam) - MODELOS.FAM.indexOf(x.fam) || MODELOS.num(y.ver) - MODELOS.num(x.ver));
-  }
-  const nuevoDe = fam => listaModelos().find(m => m.fam === fam);
-  // Cuánto exige lo que ya se está haciendo en este chat (0 a 6): por tus últimos mensajes, por si Claude
-  // está usando herramientas o escribiendo código, y por lo último que se apuntó al enviar.
-  const nivelDe = {};
-  const claveNivel = () => 'puente-nivel:' + (convPath() || 'nuevo');
-  function nivelChat() {
-    if (!convPath()) return 0;
-    const l = PIEZAS.all('user').slice(-6).map(x => userText(x).slice(0, 3000)), k = path() + '|' + l.join('|');
-    if (nivelDe.k === k) return nivelDe.n;
-    const ai = PIEZAS.all('ai').slice(-4), obra = ai.some(x => x.querySelector('pre, [data-testid="TurnStatus"]')) ? 4 : 0;
-    let antes = 0; try { antes = +sessionStorage.getItem(claveNivel()) || 0; } catch (e) {}
-    nivelDe.k = k; nivelDe.n = RECOMENDAR.chat(l, Math.max(obra, l.length < 3 ? antes : 0));
-    return nivelDe.n;
-  }
-  function apuntarNivel(txt) {
-    const r = RECOMENDAR.mensaje(txt, { chat: nivelChat() }); if (!r) return;
-    const n = Math.max(r.nivel, nivelChat() - 1);
-    try { sessionStorage.setItem(claveNivel(), n); if (!convPath()) setTimeout(() => { if (convPath()) sessionStorage.setItem(claveNivel(), n); }, 4000); } catch (e) {}
-  }
-  // Qué recomendar para lo que hay escrito. Siempre un modelo y un esfuerzo concretos: { fam, ver, niv, nombre, puesto, porque }
-  function recomendacion() {
-    if (SITE !== 'claude' || !D || !D.cfg.recomendar) return null;
-    const txt = SINCRO.separar(composerText(findComposer())).resto; if (!txt || txt.startsWith('/')) return null;
-    const a = MODELOS.leer(); if (!a) return null;
-    const r = RECOMENDAR.mensaje(txt, { chat: nivelChat(), adjunto: md.adjunto }); if (!r) return null;
-    let [fam, niv] = NIVELES[r.nivel];
-    // El más nuevo de esa familia; si aún no se ha leído la lista de tu cuenta y ya usas esa familia, el que tienes
-    const m = (menuVisto.t || a.fam !== fam ? nuevoDe(fam) : null) || (a.fam === fam ? a : nuevoDe(fam)); if (!m) return null;
-    const hay = menuVisto.niveles[m.nombre];
-    if (hay && hay.length > 1) while (!hay.includes(niv) && MODELOS.NIVEL.indexOf(niv) > 0) niv = MODELOS.NIVEL[MODELOS.NIVEL.indexOf(niv) - 1];
-    return { tipo: r.tipo, porque: r.porque, fam, ver: m.ver, niv, nombre: m.nombre, puesto: a.nombre === m.nombre && a.niv === niv };
-  }
-  // La caja de escribir entera, para colocarse al lado. Hay cajas que no ocupan sitio (display: contents):
-  // de esas no vale la medida, así que se sigue subiendo.
-  function cajaEscribir() {
-    const ed = findComposer(), b = PIEZAS.one('model'); if (!ed) return null;
-    let mejor = ed.getBoundingClientRect();
-    for (let el = ed.parentElement; el && el !== document.body && !(b && el.contains(b)); el = el.parentElement) {
-      const r = el.getBoundingClientRect();
-      if (r.height >= innerHeight * 0.5) break;
-      if (r.width > 40 && r.height > 10) mejor = r;
-    }
-    return mejor;
-  }
-  function pintarRec() {
-    const el = $('rec'); if (!el || SITE !== 'claude') return;
-    const c = !$('sel').hidden || !$('panel').hidden ? null : recomendacion(), caja = c && cajaEscribir();
-    if (!c || !caja) { el.hidden = true; return; }
-    const html = c.puesto ? `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <i>✓ ya puesto</i>`
-      : `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <u>Poner</u>`;
-    if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
-    el.title = 'Por: ' + c.porque + (c.puesto ? '' : '. Pulsa para ponerlo.');
-    el.disabled = !!c.puesto;
-    el.hidden = false;
-    el.style.right = Math.min(innerWidth - el.offsetWidth - 8, Math.max(8, innerWidth - caja.right + 10)) + 'px';
-    el.style.top = Math.min(innerHeight - el.offsetHeight - 8, Math.max(50, caja.top - el.offsetHeight - 6)) + 'px';
-    VISTO.rec++;
+    const l = [...n].map(x => MODELOS.modeloDe(x)).filter(Boolean);
+    return l.filter(x => x.ver || !l.some(y => y.fam === x.fam && y.ver)).sort((x, y) => ORDEN.indexOf(x.fam) - ORDEN.indexOf(y.fam) || MODELOS.num(y.ver) - MODELOS.num(x.ver));
   }
   // Pone modelo y esfuerzo de una vez, a petición del usuario. Si elige otra cosa mientras se está
   // cambiando, se queda con lo último que haya marcado.
-  let quiero = null, poniendo = false;
+  let quiero = null, poniendo = false, enterPerdido = false;
   async function ponerModelo(q) {
     if (generating()) return toast('Espera a que Claude termine de responder para cambiar el modelo.');
-    quiero = q; $('rec').hidden = true; if (selPinta) selPinta();
+    quiero = q; if (selPinta) selPinta();
     if (poniendo) return;
     poniendo = true;
     let r = null, u = q;
     try {
-      while (MODELOS.ocupado) await sleep(50);   // por si aún se está leyendo la lista
+      MODELOS.soltar(); while (MODELOS.ocupado) await sleep(20);   // si se estaba leyendo la lista, se deja
       do { u = quiero; r = await MODELOS.poner(u); menuApuntar(r.falta ? { quitar: mayus(u.fam) + ' ' + u.ver } : {}); } while (quiero !== u);
     } finally { quiero = null; poniendo = false; }
     if (r.ok) {
       const igual = r.ahora.niv === u.niv;
       if (!igual || !selFin) toast(igual ? `Listo: ${MODELOS.texto(r.ahora)}` : `${r.ahora.nombre} no tiene ese esfuerzo. He puesto ${MODELOS.texto(r.ahora)}.`, igual ? 2200 : 6000);
       if (!(salud && salud.checks && salud.checks.modelo && salud.checks.modelo.st === 'ok')) funcCheck('modelo', true);
-      if (selPinta) selPinta();
       const ed = findComposer(); if (ed) ed.focus();
+      if (selPinta) selPinta();
+      if (enterPerdido) { enterPerdido = false; toast(`Ya está puesto ${MODELOS.texto(r.ahora)}. Ahora sí: Enter para enviar.`, 5000); }
+      return;
+    }
+    enterPerdido = false;
+    const nom = mayus(u.fam) + (u.ver ? ' ' + u.ver : '');
+    VISTO.menu = `${nom}: ${r.motivo}`;
+    if (r.pregunta) {        // su ventana queda abierta: la app no contesta por ti, y menos si es de pago
+      cerrarSel(); toast(`Claude te pregunta algo antes de poner ${nom}. Léelo y decide tú.`, 8000); mandarEstado();
+    } else if (r.apagado) {
+      if (selPinta) selPinta();
+      toast(`Claude no deja poner ${nom} ahora: sale apagado en su menú.${u.fam === 'fable' ? ' En el plan Pro, Fable se paga aparte, con créditos.' : ''}`, 9000); mandarEstado();
     } else {
       // Nunca se queda atascado: se abre el menú de Claude y se avisa para arreglarlo
       cerrarSel();
-      fotoMenu = MODELOS.foto;
-      await funcCheck('modelo', false, r.motivo); fotoMenu = '';
-      toast(`No he podido poner ${mayus(u.fam)} ${u.ver} · ${MODELOS.NIVEL_NOMBRE[u.niv]}. Te abro el menú de Claude.`, 7000);
+      funcCheck('modelo', false, r.motivo, MODELOS.foto);   // la foto es la del momento del fallo
+      toast(`No he podido poner ${nom} · ${MODELOS.NIVEL_NOMBRE[u.niv]}. Te abro el menú de Claude.`, 7000);
       MODELOS.abrirNormal();
     }
-    pintarRec();
   }
   // Selector: todos los modelos y todos los esfuerzos a la vista. Se marca lo que se quiera, no se
   // cierra al marcar, y cambiar de modelo conserva el esfuerzo marcado.
@@ -647,17 +606,19 @@
       return MODELOS.leer() || {};
     };
     const pinta = selPinta = () => {
-      const a = marcado(), re = recomendacion() || {}, hay = menuVisto.niveles[a.nombre];
-      const bot = (attr, txt, on, m) => `<button class="c${on ? ' on' : ''}${m ? ' re' : ''}" ${attr} aria-pressed="${!!on}"${m ? ' title="Recomendado"' : ''}>${esc(txt)}</button>`;
-      el.innerHTML = '<div class="st">Modelo</div><div class="fi">' + listaModelos().map(m => bot(`data-m="${esc(m.fam)}|${esc(m.ver)}"`, m.nombre, m.nombre === a.nombre, m.nombre === re.nombre)).join('') +
-        '</div><div class="st">Esfuerzo</div><div class="fi">' + MODELOS.NIVEL.filter(n => !hay || hay.includes(n)).map(n => bot(`data-n="${n}"`, MODELOS.NIVEL_NOMBRE[n], n === a.niv, n === re.niv)).join('') + '</div>' +
-        (re.nombre ? `<button class="recbtn" data-rec${re.puesto ? ' disabled' : ''}><span>Recomendado:</span> <b>${esc(MODELOS.texto(re))}</b>${re.puesto ? ' ✓ ya puesto' : ' <u>Poner los dos</u>'}</button>` : '');
+      const a = marcado(), ya = quiero ? MODELOS.leer() || {} : a, l = listaModelos(), hay = menuVisto.niveles[a.nombre];
+      // Lo marcado late hasta que Claude lo tiene puesto de verdad
+      const bot = (attr, txt, on, va) => `<button class="c${on ? ' on' : ''}${on && va ? ' va' : ''}" ${attr} aria-pressed="${!!on}">${esc(txt)}</button>`;
+      el.innerHTML = '<div class="st">Modelo</div><div class="fi">' + l.map(m => bot(`data-m="${esc(m.fam)}|${esc(m.ver)}"`, m.nombre, m.nombre === a.nombre, a.nombre !== ya.nombre)).join('') + '</div>' +
+        (l.some(m => m.fam === 'fable') ? '<p class="av">Fable: en el plan Pro se paga aparte, con créditos.</p>' : '') +
+        '<div class="st">Esfuerzo</div><div class="fi">' + MODELOS.NIVEL.filter(n => !hay || hay.includes(n)).map(n => bot(`data-n="${n}"`, MODELOS.NIVEL_NOMBRE[n], n === a.niv, a.niv !== ya.niv || a.nombre !== ya.nombre)).join('') + '</div>' +
+        '<button class="lk" data-ias>En qué destaca cada uno</button>';
       const r = b.getBoundingClientRect(), h = el.offsetHeight, w = el.offsetWidth;
       el.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.right - w)) + 'px';
       el.style.top = Math.max(8, r.top - h - 8 >= 8 ? r.top - h - 8 : Math.min(innerHeight - h - 8, r.bottom + 8)) + 'px';
       el.querySelectorAll('[data-m]').forEach(x => x.onclick = () => { const [fam, ver] = x.dataset.m.split('|'), y = marcado(); if (y.fam !== fam || y.ver !== ver) ponerModelo({ fam, ver, niv: y.niv || 'medio' }); });
       el.querySelectorAll('[data-n]').forEach(x => x.onclick = () => { const y = marcado(); if (y.fam && y.niv !== x.dataset.n) ponerModelo({ fam: y.fam, ver: y.ver, niv: x.dataset.n }); });
-      const rb = el.querySelector('[data-rec]'); if (rb) rb.onclick = () => ponerModelo({ fam: re.fam, ver: re.ver, niv: re.niv });
+      el.querySelector('[data-ias]').onclick = () => { cerrarSel(); abrirIas(true); };
     };
     const fuera = e => { if (e.isTrusted && !e.composedPath().includes(el) && !(b.contains(e.target))) cerrarSel(); };
     const tecla = e => {
@@ -665,13 +626,16 @@
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cerrarSel(); const ed = findComposer(); if (ed) ed.focus(); }
       else if (!e.composedPath().includes(el)) cerrarSel();   // sigue escribiendo o envía
     };
-    selFin = () => { el.hidden = true; selFin = selPinta = null; document.removeEventListener('pointerdown', fuera, true); removeEventListener('keydown', tecla, true); pintarRec(); };
-    el.hidden = false; $('rec').hidden = true; pinta();
+    selFin = () => { el.hidden = true; selFin = selPinta = null; document.removeEventListener('pointerdown', fuera, true); removeEventListener('keydown', tecla, true); };
+    el.hidden = false; pinta();
     document.addEventListener('pointerdown', fuera, true); addEventListener('keydown', tecla, true);
-    // La lista completa se lee del menú de Claude al abrir el selector, como mucho una vez al día
-    if (Date.now() - (menuVisto.t || 0) > 24 * 3600 * 1000 && !poniendo && !MODELOS.ocupado && !generating()) {
-      MODELOS.mirar().then(q => { if (q.ok) menuApuntar({ completo: true }); if (selPinta) selPinta(); });
-    }
+    leerLista();
+  }
+  // La lista completa se lee del menú de Claude al abrir el selector: una vez al día y tras cada versión.
+  // Si eliges antes de que acabe, se deja para la próxima vez: después de elegir viene tu Enter y no se puede perder.
+  function leerLista() {
+    if ((menuVisto.ver === VER && Date.now() - (menuVisto.t || 0) < 24 * 3600 * 1000) || poniendo || MODELOS.ocupado || generating()) return;
+    MODELOS.mirar().then(q => { if (q.ok) { menuApuntar({ completo: true }); mandarEstado(); } if (selPinta && !q.soltado) selPinta(); });
   }
   if (SITE === 'claude') {
     // Pulsar el nombre del modelo abre el selector rápido en vez del menú de Claude
@@ -683,23 +647,30 @@
     }, true);
     addEventListener('keydown', e => {
       // Décimas de segundo mientras se cambia: que las teclas no caigan en el menú oculto
-      if ((MODELOS.ocupado || poniendo) && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+      if ((MODELOS.ocupado || poniendo) && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); MODELOS.soltar(); if (poniendo && e.key === 'Enter') enterPerdido = true; return; }
       if (/^(Enter| |ArrowDown|ArrowUp)$/.test(e.key) && enBoton(e)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) abrirSel(); }
     }, true);
-    // Archivos del usuario (no los que adjunta la propia app)
-    const conArchivos = e => { if (!e.isTrusted) return; const d = e.type === 'change' ? e.target : e.dataTransfer || e.clipboardData; if (d && d.files && [...d.files].some(f => !/^(puente-|Conversacion con )/.test(f.name))) md.adjunto = true; };
-    for (const t of ['change', 'drop', 'paste']) document.addEventListener(t, conArchivos, true);
-    let recT = 0;
-    document.addEventListener('input', () => { clearTimeout(recT); recT = setTimeout(pintarRec, 250); }, true);
-    addEventListener('resize', () => { cerrarSel(); pintarRec(); });
-    $('rec').onclick = () => { const c = recomendacion(); if (!c || c.puesto) return; ponerModelo({ fam: c.fam, ver: c.ver, niv: c.niv }); };
-    let antes = '';
-    setInterval(() => {
-      const t = composerText(findComposer());
-      if (antes && !t) md.adjunto = false;
-      antes = t; if (!MODELOS.ocupado) pintarRec();
-    }, 600);
+    addEventListener('resize', cerrarSel);
+    try { for (const k of Object.keys(sessionStorage)) if (k.startsWith('puente-nivel:')) sessionStorage.removeItem(k); } catch (e) {}   // de la 2.7
   }
+
+  /* =================== Panel «Qué IA usar para qué» (datos en ias.js) =================== */
+  let iasParte = 'tuyas';
+  function pintarIas() {
+    for (const x of $('iast').children) x.classList.toggle('on', x.dataset.parte === iasParte);
+    try { $('iasc').innerHTML = IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: menuVisto.modelos }); }
+    catch (e) { apuntarError('panel IAs', e); $('iasc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'IAs: ' + String(e && e.message || e).slice(0, 80)); }
+    $('iasc').scrollTop = 0;
+  }
+  function abrirIas(si) {
+    const p = $('ias'); p.hidden = !(si === undefined ? p.hidden : si); $('iasb').setAttribute('aria-expanded', String(!p.hidden));
+    if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden) ed.focus(); return; }
+    $('panel').hidden = true; cerrarSel(); pintarIas(); $('iasc').focus({ preventScroll: true });
+  }
+  $('iasb').onclick = () => abrirIas();
+  $('iasx').onclick = () => abrirIas(false);
+  $('iast').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { iasParte = b.dataset.parte; pintarIas(); } };
+  addEventListener('keydown', e => { if (e.key === 'Escape' && !$('ias').hidden && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); abrirIas(false); } }, true);
 
   /* =================== Lo que sabe cada IA de ti, compartido solo (textos en sincro.js) =================== */
   const privado = () => /[?&](incognito|temporary|temp)=(true|1)/i.test(location.search);
@@ -744,7 +715,7 @@
       await sleep(i < 4 ? 60 : 250);
       const u = PIEZAS.all('user').some(x => (x.textContent || '').includes(SINCRO.INI));
       if (u) {
-        VISTO.notasOk++;
+        VISTO.notasOk++; if (n.pide) pedida = true;
         await guardarSabe(x => { x.claude.ids = [...new Set(x.claude.ids.concat(n.ids))].slice(-2000); if (n.instr) x.claude.instr = n.instr; });
         funcCheck('nota', true);
         if (n.n) toast(`Claude ha recibido ${n.n === 1 ? 'un dato nuevo' : n.n + ' datos nuevos'} de lo que sabe Gemini de ti.`, 3500);
@@ -761,7 +732,7 @@
   }
 
   /* ---------- Leer lo que contestan ---------- */
-  let capT = 0, capAntes = '';
+  let capT = 0, capAntes = '', pedida = false;   // pedida: en esta página se le ha pedido la lista de lo que sabe
   function scheduleCapture(ms = 2500) { clearTimeout(capT); capT = setTimeout(() => capture().catch(e => apuntarError('leer respuestas', e)), ms); }
   async function capture() {
     if (!alive() || !D || privado()) return;
@@ -782,8 +753,15 @@
         await PUENTE.save({ mem: p.mem, leidos: leidos.concat(marca).slice(-400) });
         if (lista) await guardarSabe(x => { x[SITE].lista = Date.now(); });
         if (p.nuevos.length) toast(p.nuevos.length > 2 ? `${NAME[SITE]} ha compartido ${p.nuevos.length} cosas que sabe de ti.` : `${NAME[SITE]} recordará: ` + p.nuevos.map(m => m.text).join(' · '), 5000);
-        if (lista) funcCheck('lista', true);
+        if (lista) { VISTO.lista = `ha contado ${L.datos.length + L.instrucciones.length} cosas`; await funcCheck('lista', true); mandarEstado(); }
       } catch (e) { toast(e.message); }
+    }
+    // Se le pidió la lista aquí mismo y ha terminado de contestar sin darla: hay que saberlo. Se le vuelve a
+    // pedir sola en el próximo chat nuevo.
+    const a = ai[ai.length - 1], u = pedida && a && mios.filter(m => m.compareDocumentPosition(a) & 4).pop();
+    if (u && SINCRO.pideLista(u.textContent) && (a.textContent || '').trim().length > 1) {
+      const L = SINCRO.leerLineas(textoLineas(a)); pedida = false;
+      if (!L.datos.length && !L.instrucciones.length) { VISTO.lista = 'ha contestado sin contar lo que sabe'; await funcCheck('lista', false, VISTO.lista); mandarEstado(); }
     }
   }
   // Texto de una respuesta con un salto por línea, aunque esté tapado (innerText no los pone si no se ve)
@@ -1017,9 +995,8 @@
   const PIEZA_NOMBRE = {
     composer: 'caja de texto', send: 'botón de enviar', user: 'tus mensajes', ai: 'respuestas',
     fileInput: 'entrada para adjuntar', model: 'menú del modelo', modelo: 'cambiar modelo y esfuerzo', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'traer una conversación a Claude',
-    puentes: 'sin archivos «puente» a la vista', recomendacion: 'recomendación de modelo', nota: 'pasarle a Claude lo que no sabe', lista: 'lo que cuenta cada IA de ti', panel: 'panel de la app'
+    puentes: 'sin archivos «puente» a la vista', nota: 'pasarle a Claude lo que no sabe', lista: 'lo que cuenta cada IA de ti', panel: 'panel de la app'
   };
-  let fotoMenu = '';         // estructura del menú del modelo cuando algo falla
   let salud = null;          // última revisión de este sitio
   let saludBusy = false;
   const estado = name => { const el = PIEZAS.one(name); const v = PIEZAS.via[name]; return { st: el ? (v > 0 ? 'aviso' : 'ok') : 'fallo', como: PIEZAS.strategy(name, v) }; };
@@ -1057,21 +1034,6 @@
     // Escondidos pero sin poder quitarlos: no se ven, aunque irían con tu próximo mensaje. Hay que saberlo.
     return { st: v ? 'fallo' : L.quedan ? 'aviso' : 'ok', como: v ? `se ven ${v}` : L.quedan ? `escondidos, pero siguen puestos ${L.quedan}` : n ? `quitados ${n}` : '' };
   }
-  // Con texto en la caja, la recomendación tiene que verse, y dentro de la ventana
-  function verRec() {
-    if (SITE !== 'claude' || !D || !D.cfg.recomendar || !composerText(findComposer()) || composerText(findComposer()).startsWith('/') || !$('sel').hidden || !$('panel').hidden || poniendo || MODELOS.ocupado) return null;
-    const c = recomendacion(), r = $('rec').getBoundingClientRect();
-    if (!c) return { st: 'fallo', como: MODELOS.leer() ? 'no sale ninguna' : 'no encuentro el modelo puesto' };
-    const bien = !$('rec').hidden && r.width > 60 && r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1;
-    return { st: bien ? 'ok' : 'fallo', como: bien ? '' : `fuera de sitio (${Math.round(r.left)},${Math.round(r.top)})` };
-  }
-  let recMal = 0;
-  if (SITE === 'claude') setInterval(() => {
-    const r = verRec(); if (!r) return;
-    if (r.st === 'ok') { recMal = 0; if (!(salud && salud.checks && salud.checks.recomendacion && salud.checks.recomendacion.st === 'ok')) storeSalud({ recomendacion: r }); return; }
-    pintarRec(); if (++recMal === 3) funcCheck('recomendacion', false, r.como);
-  }, 1500);
-
   async function runHealth(now) {
     if (!alive() || saludBusy || loggedOut()) return;
     const kind = pageKind();
@@ -1085,7 +1047,7 @@
       if (SITE === 'claude' && findComposer()) {
         // La entrada de archivos está oculta a propósito: basta con que exista
         const n = PIEZAS.all('fileInput').length;
-        if (D && (D.cfg.recomendar || D.cfg.selector)) { const m = estado('model'); res.model = m.st === 'fallo' ? { ...m, st: 'aviso' } : m; }
+        if (D && D.cfg.selector) { const m = estado('model'); res.model = m.st === 'fallo' ? { ...m, st: 'aviso' } : m; }
         res.fileInput = { st: n ? (PIEZAS.via.fileInput > 0 ? 'aviso' : 'ok') : 'aviso', como: PIEZAS.strategy('fileInput', PIEZAS.via.fileInput) };
       }
       const vp = verPuentes(); if (vp) res.puentes = vp;
@@ -1096,11 +1058,11 @@
       mandarEstado();
     } catch (e) {} finally { saludBusy = false; }
   }
-  // Resultado de una acción (escribir, enviar, adjuntar)
-  async function funcCheck(name, ok, como) {
+  // Resultado de una acción (escribir, enviar, adjuntar). foto: la estructura de la página en ese momento
+  async function funcCheck(name, ok, como, foto) {
     try {
       await storeSalud({ [name]: { st: ok ? 'ok' : 'fallo', como: como || '' } });
-      if (!ok) sendReport(false);
+      if (!ok) sendReport(false, foto);
     } catch (e) {}
   }
   // ¿Se ha enviado de verdad? (la caja se vacía o aparece tu mensaje)
@@ -1137,14 +1099,15 @@
         ver: VER, t: Date.now(), path: PIEZAS.pathPattern(path()), checks: (salud && salud.ver === VER && salud.checks) || {},
         limpieza: typeof LIMPIEZA !== 'undefined' && LIMPIEZA ? { ...LIMPIEZA.estado } : null, visto: { ...VISTO },
         memoria: { claude: n('claude'), gemini: n('gemini'), tu: n('tu'), instrucciones: !!D.instr.trim(), sinPasar: SINCRO.falta('claude', D.mem, S).length, buzon: D.buzon ? { t: D.buzon.t, leido: D.buzon.leido, error: D.buzon.error || '' } : null, lista: { claude: S.claude.lista, gemini: S.gemini.lista } },
-        ajustes: { ctx: D.cfg.ctx, recomendar: D.cfg.recomendar, selector: D.cfg.selector, capture: D.cfg.capture },
-        menu: SITE === 'claude' ? { modelos: menuVisto.modelos, niveles: menuVisto.niveles, puesto: MODELOS.leer() } : null,
+        ajustes: { ctx: D.cfg.ctx, selector: D.cfg.selector, capture: D.cfg.capture },
+        menu: SITE === 'claude' ? { modelos: menuVisto.modelos, niveles: menuVisto.niveles, puesto: MODELOS.leer(), leido: menuVisto.t, con: menuVisto.ver } : null,
+        ias: { fecha: IAS.fecha, sinFicha: IAS.faltan(menuVisto.modelos) },
         chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight, lang: document.documentElement.lang || ''
-      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '' });
+      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '', menu: SITE === 'claude' ? menuVisto.foto || '' : '' });
     } catch (e) {}
   }
   // Informe: lo arma la extensión y lo manda la parte de fondo (que tiene la llave de GitHub)
-  async function buildReport(tipoForzado) {
+  async function buildReport(tipoForzado, foto) {
     const { salud: all = {}, saludOk = {} } = await chrome.storage.local.get(['salud', 'saludOk']);
     const s = all[SITE]; if (!s) return null;
     const checks = s.checks || {};
@@ -1158,13 +1121,13 @@
       site: SITE, ver: VER, tipo, kind: s.kind || pageKind(), path: PIEZAS.pathPattern(path()),
       checks, okHist, nombres: PIEZA_NOMBRE, bad, warn,
       chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight,
-      lang: document.documentElement.lang || '', t: Date.now(), snapshot: fotoMenu || PIEZAS.snapshot()
+      lang: document.documentElement.lang || '', t: Date.now(), snapshot: foto || PIEZAS.snapshot()
     };
   }
-  async function sendReport(manual) {
+  async function sendReport(manual, foto) {
     if (!alive()) return null;
     try {
-      const payload = await buildReport(manual ? 'manual' : null);
+      const payload = await buildReport(manual ? 'manual' : null, foto);
       if (!payload || (!manual && !payload.bad.length && !payload.warn.length)) return null;
       const r = await chrome.runtime.sendMessage({ type: 'report', payload, force: !!manual });
       if (!manual && r && !r.skipped && payload.bad.length) {
@@ -1199,8 +1162,9 @@
     $('dot').hidden = !upd;
     const hc = salud && salud.ver === VER ? Object.values(salud.checks || {}) : [];
     const hbad = hc.some(v => v.st === 'fallo');
-    $('wdot').hidden = !hbad;
-    $('menu').title = hbad ? 'Algo no funciona bien: mira ☰ → Ajustes → Estado' : 'Memoria, chats, proyectos y ajustes';
+    const parada = !!(D.tarea && D.tarea.t && Date.now() - D.tarea.t > 3 * 864e5);
+    $('wdot').hidden = !(hbad || parada);
+    $('menu').title = hbad ? 'Algo no funciona bien: mira ☰ → Ajustes → Estado' : parada ? 'La revisión diaria se ha parado: mira ☰ → Ajustes' : 'Memoria, chats, proyectos y ajustes';
     if (D.cfg.barPos && !min) {
       const bar = $('bar');
       bar.classList.add('moved');
@@ -1252,7 +1216,7 @@
   function togglePanel(force) {
     const p = $('panel');
     p.hidden = force === undefined ? !p.hidden : !force;
-    if (!p.hidden) renderPanel();
+    if (!p.hidden) { if (!$('ias').hidden) abrirIas(false); renderPanel(); }
   }
   $('close').onclick = () => togglePanel(false);
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of root.querySelectorAll('.tb')) x.classList.toggle('on', x === b); renderPanel(); };
@@ -1362,18 +1326,25 @@
     } else {
       const c = D.cfg;
       await loadSalud();
-      const { gh = {} } = await chrome.storage.local.get('gh');
+      const { gh = {} } = await chrome.storage.local.get('gh'), tarea = D.tarea || {};
+      chrome.runtime.sendMessage({ type: 'buzon' }).catch(() => {});   // de paso, mira cuándo pasó la revisión diaria
       const icon = { ok: '✓', aviso: '~', fallo: '✗' };
-      const orden = SITE === 'claude' ? ['puentes', 'recomendacion', 'modelo', 'nota', 'composer', 'send', 'user', 'ai', 'model', 'fileInput'] : ['insertar', 'enviar', 'lista', 'composer', 'send', 'user', 'ai'];
+      const orden = SITE === 'claude' ? ['puentes', 'modelo', 'nota', 'composer', 'send', 'user', 'ai', 'model', 'fileInput'] : ['insertar', 'enviar', 'lista', 'composer', 'send', 'user', 'ai'];
       const hay = salud && salud.ver === VER ? salud.checks || {} : {}, claves = [...orden, ...Object.keys(hay).filter(k => !orden.includes(k))];
-      const SIN = { modelo: 'Aún no has cambiado de modelo con la app.', nota: 'Aún no ha hecho falta.', lista: 'Aún no has abierto un chat nuevo con Gemini.', recomendacion: 'Se comprueba cuando escribes.', enviar: 'Aún no ha hecho falta.', insertar: 'Aún no ha hecho falta.' };
+      const SIN = { modelo: 'Aún no has cambiado de modelo con la app.', nota: 'Aún no ha hecho falta.', lista: 'Aún no has abierto un chat nuevo con Gemini.', enviar: 'Aún no ha hecho falta.', insertar: 'Aún no ha hecho falta.' };
       const hrows = claves.map(k => { const v = hay[k]; return v
         ? `<div class="hl"><b style="color:${v.st === 'ok' ? '#1f8a4c' : v.st === 'aviso' ? '#b7791f' : '#d23f31'}">${icon[v.st] || '?'}</b><span>${esc(PIEZA_NOMBRE[k] || k)}${v.st === 'aviso' ? '<small>Funciona con el plan B: ' + esc(v.como) + '</small>' : v.st === 'fallo' ? '<small>No funciona' + (v.como ? ': ' + esc(v.como) : '') + '. ' + (gh.token && gh.status === 'ok' ? 'Ya se ha avisado para arreglarlo.' : 'Copia el diagnóstico o activa los avisos automáticos.') + '</small>' : k === 'puentes' && v.como ? `<small>${esc(v.como)}</small>` : ''}</span></div>`
         : `<div class="hl"><b style="color:var(--mut)">·</b><span>${esc(PIEZA_NOMBRE[k] || k)}<small>Sin comprobar todavía. ${SIN[k] || ''}</small></span></div>`; }).join('');
       const ghState = !gh.token ? 'Desactivados: falta la llave de GitHub.'
         : gh.status === 'ok' ? 'Activados.' + (gh.lastUrl ? ' Último aviso enviado: ' + esc(new Date(gh.lastAt).toLocaleString('es-ES')) + '.' : '')
         : gh.status === 'error' ? 'La llave no funciona (' + esc(gh.msg || gh.code) + '). Crea una nueva y pégala aquí.' : 'Sin probar.';
-      body.innerHTML = upd + `<div class="sh">Estado en ${NAME[SITE]}<span style="font-weight:400">${salud && salud.t ? esc(new Date(salud.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })) : ''}</span></div>
+      // La revisión diaria que hace Claude. Si lleva más de dos días sin pasar, es que la tarea se ha parado
+      const dT = tarea.t ? Math.floor((Date.now() - tarea.t) / 864e5) : -1, cuando = tarea.t && new Date(tarea.t).toLocaleString('es-ES', { weekday: 'long', hour: '2-digit', minute: '2-digit' });
+      const rev = !gh.token ? [0, 'Para que funcione, activa los avisos automáticos de abajo.'] : dT < 0 ? [0, 'Todavía no ha pasado ninguna vez.']
+        : dT > 2 ? [2, `Lleva ${dT} días sin pasar: la tarea se ha parado. Díselo a Claude.`] : [1, `Última vez: ${cuando}. ${tarea.que}`];
+      body.innerHTML = upd + `<div class="sh">Revisión diaria</div>
+        <div class="hl" id="rev"><b style="color:${['var(--mut)', '#1f8a4c', '#d23f31'][rev[0]]}">${['·', '✓', '✗'][rev[0]]}</b><span>Claude mira los fallos de la app una vez al día y los arregla.<small>${esc(rev[1])}</small></span></div>
+        <div class="sh">Estado en ${NAME[SITE]}<span style="font-weight:400">${salud && salud.t ? esc(new Date(salud.t).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })) : ''}</span></div>
         <div>${hrows}</div>
         <div class="btns" style="margin-top:8px"><button class="sec" id="hrun">Revisar ahora</button><button class="sec" id="hsend">Enviar informe</button><button class="sec" id="hcopy">Copiar diagnóstico</button></div>
         <div class="sh">Avisos automáticos a GitHub</div>
@@ -1383,7 +1354,6 @@
         <div class="row"><button class="pri" id="ghsave">Guardar y probar</button>${gh.token ? '<button class="sec" id="ghdel">Quitar llave</button>' : ''}</div>
         <p class="note">La llave solo sirve para crear avisos en ese repositorio privado. Los avisos llevan la estructura de la página (botones, etiquetas), nunca el texto de tus chats.</p>
         <div class="sh">Modelo y esfuerzo en Claude</div>
-        <label class="tg"><input type="checkbox" id="recomendar" ${c.recomendar ? 'checked' : ''}><span><b>Recomendarme</b> modelo y esfuerzo mientras escribo. No cambia nada si no lo pulso.</span></label>
         <label class="tg"><input type="checkbox" id="selector" ${c.selector ? 'checked' : ''}><span><b>Selector rápido:</b> al pulsar el nombre del modelo, ver todos los modelos y esfuerzos y marcar el que quieras.</span></label>
         <div class="sh">Cuando se acaba el uso</div>
         <label class="tg"><input type="radio" name="mode" value="auto" ${c.mode === 'auto' ? 'checked' : ''}><span><b>Automático.</b> Pasa sola a la otra IA con la conversación, tras una cuenta atrás de <input id="cd" type="number" min="1" max="60" value="${esc(c.countdown)}" style="width:52px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink)"> s.</span></label>
@@ -1423,7 +1393,7 @@
       if (del) del.onclick = async () => { await chrome.runtime.sendMessage({ type: 'ghSave', repo: body.querySelector('#ghrepo').value.trim(), token: '', remove: true }); toast('Llave quitada'); renderPanel(); };
       body.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => PUENTE.setCfg({ mode: r.value }));
       body.querySelector('#cd').onchange = e => PUENTE.setCfg({ countdown: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 5)) });
-      ['back', 'ctx', 'capture', 'recomendar', 'selector'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
+      ['back', 'ctx', 'capture', 'selector'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
       body.querySelector('#exp').onclick = async () => {
         const d = await chrome.storage.local.get(['mem', 'instr', 'chats', 'projects', 'cfg']);
         const a = document.createElement('a');
@@ -1522,7 +1492,10 @@
   let healthT = 0;
   async function versionNotes() {
     const c = D.cfg;
-    if (c.lastVer && PUENTE.cmpVer(VER, c.lastVer) > 0) toast(`App actualizada a la versión ${VER}.`, 6000);
+    if (c.lastVer && PUENTE.cmpVer(VER, c.lastVer) > 0) (async () => {   // qué hay de nuevo, sin hacer esperar a la página
+      let u = null; try { u = ((await chrome.runtime.sendMessage({ type: 'checkUpdate' })) || {}).update; } catch (e) {}
+      toast(`App actualizada a la versión ${VER}.${u && u.version === VER && u.notas ? ' ' + u.notas : ''}`, 9000);
+    })();
     if (c.lastVer !== VER) await PUENTE.setCfg({ lastVer: VER });
     if (D.update && PUENTE.cmpVer(D.update.version, VER) > 0 && c.updToast !== D.update.version) {
       setTimeout(() => toast(`Hay una versión nueva (${D.update.version}). Cierra la app y vuelve a abrirla para instalarla.`, 8000), 6500);

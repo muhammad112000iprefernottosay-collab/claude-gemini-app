@@ -141,7 +141,7 @@ const PIEZAS = (() => {
   const pathPattern = p => p.replace(/\/[0-9a-f]{6,}[\w-]*/gi, '/:id').replace(/\/[\w-]{20,}/g, '/:id');
   // Lo único que se copia como texto son palabras de botones y avisos. De cualquier otro texto se pone
   // solo cuántas letras tiene, y de los archivos tuyos, solo la extensión. Los «puente» sí se nombran.
-  const UI = new Set(('enviar envía mensaje send message detener parar stop respuesta response responder reply escribe escriba para ver las skills su consulta claude gemini adjuntar añadir añade attach add archivos archivo file files foto fotos imagen image quitar eliminar borrar remove delete cerrar close descartar dismiss dictar dictado dictation voz voice usar use modo mode modelo model models modelos esfuerzo effort bajo medio alto extra máximo low medium high max opus sonnet haiku fable mythos más more opciones options menú menu automático automatic auto buscar search web herramientas tools conectores connectors y and el la los un una a de del with con puedes como adjuntos selecciona menos límite limit uso usage alcanzado has tu your you reached until hasta se renueva resets líneas líneas. lines line txt pdf png jpg docx pasted pegado subiendo uploading cargando loading error errores reintentar retry copiar copy editar edit compartir share nuevo new chat aceptar accept cancelar cancel continuar continue activar abrir open ver ayuda help es ia ai puede cometer make can mistakes').split(' '));
+  const UI = new Set(('enviar envía mensaje send message detener parar stop respuesta response responder reply escribe escriba para ver las skills su consulta claude gemini adjuntar añadir añade attach add archivos archivo file files foto fotos imagen image quitar eliminar borrar remove delete cerrar close descartar dismiss dictar dictado dictation voz voice usar use modo mode modelo model models modelos esfuerzo effort bajo medio alto extra máximo low medium high max opus sonnet haiku fable mythos más more opciones options menú menu automático automatic auto buscar search web herramientas tools conectores connectors y and el la los un una a de del with con puedes como adjuntos selecciona menos límite limit uso usage alcanzado has tu your you reached until hasta se renueva resets líneas líneas. lines line txt pdf png jpg docx pasted pegado subiendo uploading cargando loading error errores reintentar retry copiar copy editar edit compartir share nuevo new chat aceptar accept cancelar cancel continuar continue activar abrir open ver ayuda help es ia ai puede cometer make can mistakes crédito créditos credit credits plan planes plans pago paga pay paid aparte incluido incluida included requiere requires disponible available semanal weekly mejorar upgrade rápido fast tareas tasks anteriores older').split(' '));
   function textoUI(t, n) {
     t = mask(t); if (!t) return '';
     if (typeof HONDO !== 'undefined' && HONDO.soloFicha(HONDO.letras(t))) return cut(t, 60);
@@ -174,15 +174,16 @@ const PIEZAS = (() => {
       if (cls.length) s += '.' + cls.slice(0, 4).map(c => cut(c, 28)).join('.') + (cls.length > 4 ? '…' : '');
       const at = [];
       const role = el.getAttribute('role'); if (role) at.push('role=' + role);
-      for (const a of ['data-testid', 'data-test-id', 'type', 'name']) { const v = el.getAttribute(a); if (v) at.push(a + '=' + (ctx.ui && a === 'name' ? textoUI(v, 40) : cut(mask(v), 40))); }
+      for (const a of ['data-testid', 'data-test-id', 'data-model-id', 'type', 'name']) { const v = el.getAttribute(a); if (v) at.push(a + '=' + (ctx.ui && a === 'name' ? textoUI(v, 40) : cut(a === 'data-model-id' ? v : mask(v), 40))); }
       if (el.isContentEditable && el.getAttribute('contenteditable') === 'true') at.push('editable');
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') at.push('disabled');
       if (el.hasAttribute('aria-expanded')) at.push('expanded=' + el.getAttribute('aria-expanded'));
       if (el.hasAttribute('aria-haspopup')) at.push('haspopup');
+      if (el.getAttribute('aria-checked') === 'true') at.push('marcado');
       if (el.hasAttribute('data-puente-oculto')) at.push('ESCONDIDO-POR-LA-APP');
       if (ctx.ui && !ctx.private) {
         for (const a of ['aria-label', 'placeholder', 'data-placeholder', 'title', 'alt']) { const v = el.getAttribute(a); if (v) at.push(`${a.replace('aria-label', 'aria')}="${textoUI(v, 50)}"`); }
-        for (const a of el.attributes) if (/^data-/.test(a.name) && !/^data-(testid|test-id|placeholder|puente)/.test(a.name) && a.value.length < 200) at.push(a.name + (a.value ? '=' + textoUI(a.value, 30) : ''));
+        for (const a of el.attributes) if (/^data-/.test(a.name) && !/^data-(testid|test-id|model-id|placeholder|puente)/.test(a.name) && a.value.length < 200) at.push(a.name + (a.value ? '=' + textoUI(a.value, 30) : ''));
       }
       if (el.tagName === 'A') { const h = el.getAttribute('href') || ''; if (h.startsWith('/')) at.push('href=' + cut(pathPattern(h), 50)); else if (h) at.push('href=externo'); }
       if (at.length) s += ' [' + at.join(' ') + ']';
@@ -200,6 +201,8 @@ const PIEZAS = (() => {
       let isMsg = false;
       try { isMsg = !!(msgCss && el.matches(msgCss)); } catch (e) {}
       if (isMsg) { c.private = true; c.msg = true; }
+      // El título invisible de cada mensaje repite lo que dice el mensaje
+      if (/^H[1-6]$/.test(el.tagName) && el.closest('article, [data-testid="transcript-row"]')) c.private = true;
       if (el === uiRoot) c.ui = true;
       else { try { if (el.matches('[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"], [role="alert"], [role="status"], [role="tooltip"]')) c.ui = true; } catch (e) {} }
       let line = '  '.repeat(depth) + sig(el, c) + (f === 'contents' ? ' {contents}' : f === 'no' ? ' {escondido}' : '') + (isMsg ? '  «mensaje: sin texto»' : '');

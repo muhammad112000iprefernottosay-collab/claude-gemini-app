@@ -1,6 +1,7 @@
-# Pruebas del recomendación de modelo y el selector rápido (extension/modelos.js y content.js).
+# Pruebas del selector rápido de modelo y esfuerzo (extension/modelos.js y content.js) con la réplica sencilla,
+# que tiene tres clases de menú. Las del menú de verdad (por partes, de pago, apagado) están en fiel.py.
 # Uso:  python3 -I pruebas/modelos.py       (termina con «FAILS: 0» si todo va bien)
-import subprocess, asyncio, json, os, sys, tempfile, shutil
+import asyncio, os, sys, tempfile, shutil
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 import probar
@@ -18,12 +19,9 @@ async def main():
         errs = []
         page = await ctx.new_page()
         page.on('pageerror', lambda e: errs.append(str(e)))
-        # 1) Clasificador (el examen completo: node pruebas/recomendador/medir.js)
-        r = subprocess.run(['node', os.path.join(AQUI, 'recomendador', 'medir.js')], capture_output=True, text=True); check(r.returncode == 0, r.stdout.strip())
         await page.goto('https://claude.ai/new')
-
         P = '#puente-ia >> '
-        REC, SEL, N = P + '#rec', P + '#sel', 'https://claude.ai/new'
+        SEL, N = P + '#sel', 'https://claude.ai/new'
         sent = lambda: page.evaluate("JSON.parse(localStorage.getItem('claudeSent')||'[]')")
         puesto = lambda: page.evaluate("etiqueta()")
         async def ir(url, m=None, e='alto', olvida=True):
@@ -33,38 +31,20 @@ async def main():
         async def escribe(t):
             await page.click('.ProseMirror'); await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace')
             await page.keyboard.type(t); await page.wait_for_timeout(500)
-            return (await page.locator(REC).inner_text()) if await page.locator(REC).is_visible() else ''
         bot = lambda t: page.locator(SEL).get_by_role('button', name=t, exact=True)
         await page.evaluate("localStorage.clear()")
 
-        # 2) Recomendación: sale al escribir, no cambia nada, y un solo Enter envía
-        await ir(N, 'Opus 5.6')
-        check(not await page.locator(REC).is_visible(), 'sin texto no hay recomendación')
-        for t, q in [('en q año se fundo monster', 'Haiku 5.5 · Bajo'), ('que es un agujero negro', 'Sonnet 5.6 · Bajo'), ('hazme un resumen de roma', 'Sonnet 5.6 · Medio'), ('compara el iphone con el samsung', 'Opus 5.6 · Alto'), ('cual es el mejor movil', 'Sonnet 5.6 · Medio'),
-                     ('cuantas pastillas de ibuprofeno puedo tomar', 'Opus 5.6 · Alto'), ('quiero crear un videojuego', 'Opus 5.6 · Máximo'), ('investiga la historia de monster', 'Opus 5.6 · Máximo')]:
-            v = await escribe(t); check(q in v, f'recomienda «{t}» -> {v}')
-        await escribe('dime la capital d francia'); await page.screenshot(path=CAPT + '/m01_recomendacion.png')
-        check(await puesto() == 'Opus 5.6 alto' and await page.evaluate("window.__menus||0") == 0, 'recomendar no toca el menú ni el modelo')
+        # 1) Escribir no abre menús ni cambia nada, y un solo Enter envía
+        await ir(N, 'Opus 5.6'); await escribe('quiero crear un videojuego'); await page.wait_for_timeout(900)
+        check(await puesto() == 'Opus 5.6 alto' and await page.evaluate("window.__menus||0") == 0, 'escribir no toca el menú ni el modelo')
+        check('ecomendado' not in await page.locator(P + '.w').inner_text(), 'no queda ninguna recomendación')
         n = len(await sent()); await page.keyboard.press('Enter'); await page.wait_for_timeout(900); s = (await sent())[n:]
-        check([(x['t'].split(' ⟦')[0], x['m']) for x in s] == [('dime la capital d francia', 'Opus 5.6 alto')], f'un Enter = enviado, con el modelo que había {s}')
-        check('Haiku 5.5 · Bajo' in await escribe('y la de italia?'), 'la pregunta que sigue también se recomienda rápida')
-        for t, q in [('dame un plan de entrenamiento', 'Sonnet 5.6 · Medio'), ('cuantos años tiene messi', 'Haiku 5.5 · Bajo'), ('ahora hazme una web', 'Opus 5.6 · Máximo'), ('cuanto mide el everest', 'Haiku 5.5 · Bajo'), ('arregla ese boton', 'Opus 5.6 · Extra alto'), ('sigue', 'Opus 5.6 · Extra alto')]:
-            v = await escribe(t); check(q in v, f'en el mismo chat, cada mensaje con la suya: «{t}» -> {v}')
-            await page.keyboard.press('Enter'); await page.wait_for_timeout(1500)
+        check([(x['t'].split(' ⟦')[0], x['m']) for x in s] == [('quiero crear un videojuego', 'Opus 5.6 alto')], f'un Enter = enviado, con el modelo que había {s}')
 
-        # 3) Pulsar la recomendación pone las dos cosas y no envía
-        for v in ['', '?v=menub', '?v=menuc']:
-            await ir(N + v, 'Opus 5.6'); await escribe('capital de francia'); n = len(await sent())
-            await page.click(REC); await page.wait_for_timeout(3500)
-            check(await puesto() == 'Haiku 5.5 bajo' and len(await sent()) == n, f'pulsar la recomendación {v}: {await puesto()}, nada enviado')
-            check(await page.locator('.ProseMirror').inner_text() == 'capital de francia' and await page.locator('.menu').count() == 0, f'texto intacto y menús cerrados {v}')
-            await page.keyboard.press('Enter'); await page.wait_for_timeout(700); s = (await sent())[n:]
-            check([x['m'] for x in s] == ['Haiku 5.5 bajo'], f'y un Enter lo envía {v}')
-
-        # 4) Selector: todo a la vista, se marca y no se cierra
+        # 2) Selector: todo a la vista, se marca y no se cierra
         async def hasta(q):
             t0 = asyncio.get_event_loop().time()
-            try: await page.wait_for_function("q => etiqueta() === q", arg=q, timeout=8000)
+            try: await page.wait_for_function("q => etiqueta() === q", arg=q, timeout=9000)
             except Exception: pass
             dt = asyncio.get_event_loop().time() - t0; await page.wait_for_timeout(700); return f'{await puesto()} ({dt:.1f} s)'
         for v in ['', '?v=menub', '?v=menuc']:
@@ -75,20 +55,22 @@ async def main():
             await bot('Máximo').click(); x = await hasta('Opus 5.6 max'); check(await puesto() == 'Opus 5.6 max', f'{v} marcar esfuerzo conserva el modelo: {x}')
             await bot('Sonnet 5.6').click(); await bot('Alto').click(); x = await hasta('Sonnet 5.6 alto'); check(await puesto() == 'Sonnet 5.6 alto', f'{v} los dos seguidos, sin esperar: {x}')
             await bot('Medio').click(); await bot('Opus 5.5').click(); x = await hasta('Opus 5.5 medio'); check(await puesto() == 'Opus 5.5 medio', f'{v} al revés, esfuerzo y luego modelo: {x}')
-            t = (await page.locator(SEL).inner_text()).split('\n'); check(all(k in t for k in ['Opus 5.6', 'Opus 5.5', 'Opus 5', 'Sonnet 5.6', 'Sonnet 5.5', 'Haiku 5.5', 'Bajo', 'Medio', 'Alto', 'Máximo']) == (v != '?v=menub') or v == '?v=menub', f'{v} salen todos: {t}')
             check(await page.locator('.menu').count() == 0 and len(await sent()) == n and await page.locator('.ProseMirror').inner_text() == 'quiero crear un videojuego', f'{v} sin menús abiertos, nada enviado ni borrado')
             await page.click('.ProseMirror'); await page.keyboard.press('Enter'); await page.wait_for_timeout(700); s = (await sent())[n:]
             check([x['m'] for x in s] == ['Opus 5.5 medio'] and not await page.locator(SEL).is_visible(), f'{v} un Enter lo envía con lo marcado')
+            # Al principio se eligió antes de que acabara de leer la lista: la lee la próxima vez que se abre
+            await page.click('#mbtn'); await page.wait_for_timeout(3000); t = (await page.locator(SEL).inner_text()).split('\n'); check(all(k in t for k in ['Opus 5.6', 'Opus 5.5', 'Opus 5', 'Sonnet 5.6', 'Sonnet 5.5', 'Haiku 5.5', 'Bajo', 'Medio', 'Alto', 'Máximo']), f'{v} salen todos: {t}')
+            await escribe('otro mensaje'); n = len(await sent()); await page.click('#mbtn'); await bot('Bajo').click(); await page.keyboard.press('Enter'); await page.wait_for_timeout(3000)
+            if len(await sent()) == n: check('Enter para enviar' in await page.locator(P + '#toast').inner_text(), f'{v} Enter demasiado pronto: se dice cuándo está listo'); await page.keyboard.press('Enter'); await page.wait_for_timeout(700)
+            s = (await sent())[n:]; check([(x['t'], x['m']) for x in s] == [('otro mensaje', 'Opus 5.5 bajo')], f'{v} y se envía una sola vez, con lo elegido {s}')
 
-        # 5) Detalles del selector
-        await ir(N, 'Opus 5.6'); await escribe('capital de francia'); await page.click('#mbtn'); await page.wait_for_timeout(1800)
+        # 3) Detalles del selector
+        await ir(N, 'Opus 5.6'); await escribe('capital de francia'); await page.click('#mbtn'); await page.wait_for_timeout(2500)
         await page.screenshot(path=CAPT + '/m02_selector.png')
         check(await puesto() == 'Opus 5.6 alto', 'abrirlo no cambia nada')
         t = await page.locator(SEL).inner_text(); check('Opus 5\n' in t and 'Sonnet 5.5' in t and 'Fable' not in t, 'salen todos los que puedes usar')
-        check(await page.locator(SEL + ' >> .c.on').all_inner_texts() == ['Opus 5.6', 'Alto'] and await page.locator(SEL + ' >> .c.re').all_inner_texts() == ['Haiku 5.5', 'Bajo'], 'marcado lo puesto y lo recomendado')
-        await page.click(SEL + ' >> [data-rec]'); await hasta('Haiku 5.5 bajo'); check(await puesto() == 'Haiku 5.5 bajo', 'recomendación dentro del selector: pone los dos')
-        await page.screenshot(path=CAPT + '/m03_puesto.png')
-        await bot('Opus 5').click(); await hasta('Opus 5 bajo'); check(await puesto() == 'Opus 5 bajo', 'modelo de «Más modelos»')
+        check(await page.locator(SEL + ' >> .c.on').all_inner_texts() == ['Opus 5.6', 'Alto'], 'marcado solo lo puesto')
+        await bot('Opus 5').click(); await hasta('Opus 5 alto'); check(await puesto() == 'Opus 5 alto', 'modelo de «Más modelos»')
         await page.keyboard.press('Escape'); await page.wait_for_timeout(200)
         check(not await page.locator(SEL).is_visible() and await page.locator('.ProseMirror').inner_text() == 'capital de francia', 'Esc lo cierra sin tocar el texto')
         await page.click('#mbtn'); await page.mouse.click(600, 300); await page.wait_for_timeout(200); check(not await page.locator(SEL).is_visible(), 'un clic fuera lo cierra')
@@ -101,18 +83,20 @@ async def main():
         bx = await page.locator(SEL).bounding_box(); check(bx['x'] >= 0 and bx['y'] >= 0 and bx['x'] + bx['width'] <= 520 and bx['y'] + bx['height'] <= 600, f'cabe en ventana pequeña {bx}')
         await page.keyboard.press('Escape'); await page.set_viewport_size({'width': 1300, 'height': 820})
 
-        # 6) Si el menú de Claude no responde: no se envía nada, se avisa y no se atasca
+        # 4) Si el menú de Claude no responde: no se envía nada, se avisa y no se atasca
         await sw.evaluate("chrome.storage.local.set({gh:{repo:'a/b',token:'llave-de-prueba',status:'ok'}})")
-        k = len(issues()); await ir(N + '?v=menuroto', 'Opus 5.6'); await escribe('capital de francia'); n = len(await sent()); await page.click(REC); await page.wait_for_timeout(6000)
-        nu = issues()[k:]; check(any('cambiar modelo y esfuerzo' in i['title'] for i in nu) and all('capital de francia' not in i['body'] for i in nu), f"avisa sin llevar tu mensaje {[i['title'] for i in nu]}")
+        k = len(issues()); await ir(N + '?v=menuroto', 'Opus 5.6'); await escribe('capital de francia'); n = len(await sent())
+        await page.click('#mbtn'); await page.wait_for_timeout(3500); await bot('Haiku 5.5').click(); await page.wait_for_timeout(9000)
+        nu = [i for i in issues()[k:] if 'cambiar modelo y esfuerzo' in i['title']]; check(len(nu) == 1 and 'no se abre el menú' in nu[0]['body'] and 'capital de francia' not in nu[0]['body'], f"avisa sin llevar tu mensaje {[i['title'] for i in nu]}")
         check(len(await sent()) == n and await page.locator('.ProseMirror').inner_text() == 'capital de francia', 'nada enviado ni borrado')
         await page.click('.ProseMirror'); await page.keyboard.press('Enter'); await page.wait_for_timeout(700); check(len(await sent()) == n + 1, 'y se puede enviar igual')
 
-        # 7) Apagado: todo como en Claude
+        # 5) Apagado: todo como en Claude
         await ir(N, 'Opus 5.6'); await page.click(P + '#menu'); await page.click(P + '[data-tab=cfg]'); await page.wait_for_timeout(500)
-        await page.locator(P + '#recomendar').scroll_into_view_if_needed(); await page.screenshot(path=CAPT + '/m04_ajustes.png')
-        await page.click(P + '#recomendar'); await page.click(P + '#selector'); await page.wait_for_timeout(500); await page.click(P + '#close')
-        check(await escribe('capital de francia') == '', 'recomendación apagada'); await page.click('#mbtn'); await page.wait_for_timeout(300)
+        check(await page.locator(P + '#recomendar').count() == 0, 'en Ajustes ya no está la recomendación')
+        await page.locator(P + '#selector').scroll_into_view_if_needed(); await page.screenshot(path=CAPT + '/m04_ajustes.png')
+        await page.click(P + '#selector'); await page.wait_for_timeout(500); await page.click(P + '#close')
+        await escribe('capital de francia'); await page.click('#mbtn'); await page.wait_for_timeout(300)
         check(await page.locator('.menu').count() == 1 and not await page.locator(SEL).is_visible(), 'selector apagado: sale el menú de Claude')
         check(not errs, f'sin errores {errs}')
         await ctx.close()

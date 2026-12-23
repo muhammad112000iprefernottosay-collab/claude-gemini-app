@@ -27,6 +27,7 @@ CÓMO SE USA
   otra con la conversación. En manual te avisa y cambias tú.
 - ⇄: lleva el chat que tienes abierto a la otra IA (queda como chat compartido,
   con la marca C+G en las dos listas).
+- IAs: en qué destaca cada una de las que tienes, y otras que merecen la pena.
 - ☰: memoria (con quién guardó cada dato), chats compartidos, proyectos,
   instrucciones y ajustes.
 - En Gemini, los mensajes que pasa la app se envían solos.

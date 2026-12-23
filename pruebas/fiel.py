@@ -1,9 +1,9 @@
 # Pruebas con la réplica fiel de Claude (React + el editor TipTap/ProseMirror de verdad).
-# Uso:  python3 -I pruebas/fiel.py [parte]     partes: puentes, borradores (por defecto, todas)
+# Uso:  python3 -I pruebas/fiel.py [parte]     partes: puentes, borradores, memoria, buzon, estado, selector, ias
 # La réplica se hace con pruebas/fiel/claude.jsx; ver ahí las opciones. Termina con «FAILS: 0».
 import asyncio, json, os, sys, tempfile, shutil, time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import probar
+import probar, mirar
 from probar import check, CAPT
 from playwright.async_api import async_playwright
 EXT = os.environ.get('EXT', probar.EXT)
@@ -133,6 +133,14 @@ async def memoria():
             # Al volver a abrir el chat sigue sin verse, y no se guarda dos veces
             await n.pg.reload(); await n.pg.wait_for_timeout(4500); v = (await ve(n.pg, 'main [role=feed]'))[0]
             check('Recordar' not in v and 'Puente' not in v and len(await n.st('mem')) == len(m or []), f'«{resp}»: al reabrir el chat tampoco')
+    # Si contesta sin contar lo que sabe, no se da por hecho: queda apuntado y se le vuelve a pedir
+    async with Nav() as n:
+        await n.opc(); await n.pon({'mem': G, 'gh': {'repo': 'yo/privado', 'token': 'llave-de-prueba', 'status': 'ok'}}); await n.pg.add_init_script("window.__sabe = ['']")
+        await n.pg.goto(NEW); await n.pg.wait_for_timeout(3000); await escribe(n.pg, 'hola'); await n.pg.keyboard.press('Enter')
+        async def dicho():
+            return next((x['body'] for x in probar.issues() if x['title'].startswith('[estado]') and 'sin contar lo que sabe' in x['body']), None)
+        b = await hasta(dicho, 20); check(bool(b), 'si contesta sin contar lo que sabe, el parte lo dice')
+        s = await n.st('sabe'); check(not s['claude']['lista'], 'y se le vuelve a pedir en el siguiente chat nuevo')
     # Casos en los que NO debe tocar nada
     async with Nav() as n:
         await n.opc(); await n.pon({'mem': G})
@@ -163,6 +171,15 @@ async def buzon():
         check('Claude (3)' in t and 'Gemini (1)' in t and 'ha contado lo que sabe de ti' in t and 'Cómo responderte' in t, 'el panel lo enseña ' + repr(t[:700])); await n.pg.screenshot(path=CAPT + '/fiel_panel.png')
         d['t'] = '2026-12-23T02:00:00Z'; d['datos'] = ['Usa Windows']; pon(d); await n.sw.evaluate('buzon(true)')
         check(sum(x['by'] == 'claude' for x in await n.st('mem')) == 2, 'si algo sale de la memoria de Claude, sale también de aquí')
+        # La revisión diaria: se ve cuándo pasó, y si se para, también
+        for t, que, quiero in [(None, '', 'Todavía no ha pasado'), (time.time() - 3600, 'Todo bien, nada que arreglar.', 'Todo bien, nada que arreglar.'), (time.time() - 5 * 86400, 'x', 'la tarea se ha parado')]:
+            l = [x for x in probar.issues() if x['title'] != '[tarea] Revisión diaria']
+            if t: l.append({'number': 7, 'title': '[tarea] Revisión diaria', 'state': 'closed', 'body': 'Hola\n```json\n' + J.dumps({'t': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(t)), 'que': que}) + '\n```'})
+            J.dump(l, open(probar.ISSUES, 'w', encoding='utf-8'), ensure_ascii=False); await n.sw.evaluate('buzon(true)'); await n.pg.click(P + '[data-tab=mem]'); await n.pg.click(P + '[data-tab=cfg]'); await n.pg.wait_for_timeout(500)
+            v = await n.pg.locator(P + '#rev').inner_text(); check(quiero in v, f'revisión diaria: {v!r}')
+            check(await n.pg.locator(P + '#wdot').is_visible() == (que == 'x'), 'el punto naranja de ☰ sale solo si se ha parado')
+            if que == 'x': await n.pg.screenshot(path=CAPT + '/fiel_revision.png')
+        await n.pg.click(P + '[data-tab=mem]')
         J.dump([], open(probar.ISSUES, 'w')); await n.sw.evaluate('buzon(true)'); check(sum(x['by'] == 'claude' for x in await n.st('mem')) == 2, 'si el buzón falta, no se borra nada')
         await n.pg.click(P + '#close'); await escribe(n.pg, 'hola'); await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1500); e = (await n.enviados())[0]['t']
         check('Vive cerca de Madrid' in e and 'todo lo que ya sabes' not in e, 'con el buzón al día no se le pide la lista, solo se le pasa lo nuevo')
@@ -175,13 +192,15 @@ async def estado():
         i = [x for x in probar.issues() if x['title'].startswith('[estado]')]
         check(len(i) == 1, f'llega el parte de estado, aunque ya se hayan mandado 4 avisos ({len(i)})')
         b = i[0]['body'] if i else ''
-        check('quitados 6' in b and '✓ puentes' in b and '✓ recomendacion' in b, 'dice cuántos «puente» ha quitado y que la recomendación se ve: ' + ' | '.join(b.split('\n')[4:7]))
+        check('quitados 6' in b and '✓ puentes' in b and 'Panel de IAs: datos del' in b and 'recomendacion' not in b, 'dice cuántos «puente» ha quitado y de cuándo son los datos del panel: ' + ' | '.join(b.split('\n')[4:8]))
         check('mi texto privado' not in b and 'privado de prueba' not in b, 'no lleva lo que estabas escribiendo')
+        h, s = mirar.revisar([{**x, 'state': x.get('state', 'open'), 'updated_at': '2026-12-23T00:00:00Z'} for x in i], VER, time.strftime('%Y-%m-%d')); check(len(h) == 1 and 'buzón' in h[0] and VER in s[0], f'mirar.py entiende el parte de la app {h} {s[:1]}')
         check('{contents}' in b and 'model-selector-dropdown' in b and 'type=file' in b, 'lleva la caja de escribir entera, también lo que antes se saltaba')
         await n.pg.goto('https://claude.ai/chat/abc'); await n.pg.wait_for_timeout(12000)
         i = [x for x in probar.issues() if x['title'].startswith('[estado]')]; check(len(i) == 1 and 'claude · chat' in i[0]['body'] and 'claude · inicio' in i[0]['body'], 'es un solo aviso que se va actualizando')
         await n.pg.click(P + '#menu'); await n.pg.click(P + '[data-tab=cfg]'); await n.pg.wait_for_timeout(700); t = await n.pg.locator(P + '#pbody').inner_text()
         check('Sin comprobar todavía' in t and 'sin archivos «puente» a la vista' in t, 'en Ajustes, lo que no se ha comprobado no sale como si fuera bien'); await n.pg.screenshot(path=CAPT + '/fiel_estado.png')
+        await n.pg.click(P + '#close')
     # Si no se pudieran quitar ni esconder, tiene que decirlo
     async with Nav() as n:
         await n.opc(borrador='oculto'); await n.pg.evaluate("window.v=" + VIEJOS + "; localStorage.setItem('srv-new', btoa(JSON.stringify(v)))")
@@ -190,25 +209,93 @@ async def estado():
         await n.pg.goto(NEW); await n.pg.wait_for_timeout(24000)
         f = [x['title'] for x in probar.issues()]; check(any('puente' in x and 'fallo' in x for x in f), f'si alguno sigue a la vista, avisa {f}')
 
-async def recomendar():
-    REC = P + '#rec'
+VER = json.load(open(os.path.join(EXT, 'manifest.json'), encoding='utf-8'))['version']
+TODOS = ['Opus 5.6', 'Opus 5.5', 'Opus 3', 'Sonnet 5.6', 'Haiku 5.5', 'Fable 5.2']
+SEL = P + '#sel'
+async def abre(n, op, desde='Haiku 5.5', lista=TODOS, ver=VER, url='https://claude.ai/chat/abc'):
+    # La lista ya leída, para que cada caso pruebe solo el cambio
+    if os.path.exists(probar.ISSUES): os.remove(probar.ISSUES)
+    await n.opc(**op); await n.pg.evaluate("m => localStorage.setItem('fmod', JSON.stringify({ m, e: 'Medio' }))", desde)
+    await n.pon({'cfg': {'ctx': False}, 'gh': {'repo': 'yo/privado', 'token': 'llave-de-prueba', 'status': 'ok'}, 'menuModelos': {'modelos': lista, 'niveles': {}, 't': int(time.time() * 1000), 'ver': ver, 'foto': ''}})
+    await n.pg.goto(url); await n.pg.wait_for_timeout(3000)
+bot = lambda n, t: n.pg.locator(SEL).get_by_role('button', name=t, exact=True)
+puesto = lambda n: n.pg.evaluate('etiqueta()')
+async def espera_puesto(n, q, s=9):
+    t = time.time(); await hasta(lambda: n.pg.evaluate('q => etiqueta() === q', q), s); return f'{await puesto(n)} ({time.time() - t:.1f} s)'
+fallos = lambda: [i for i in probar.issues() if 'cambiar modelo' in i['title']]
+
+async def selector():
+    # El menú de Claude se dibuja por partes: primero una fila y luego el resto. La 2.7 se rendía ahí
+    # («no encuentro fable 5.2 en el menú»).
+    for op in [dict(menu='entero'), dict(retraso=30), dict(retraso=90), dict(retraso=250), dict(retraso=700)]:
+        nom = 'menú entero' if 'menu' in op else f"resto del menú a los {op['retraso']} ms"
+        async with Nav() as n:
+            await abre(n, op); await escribe(n.pg, 'mi texto a medias'); await n.pg.click('[data-testid="model-selector-dropdown"]'); await n.pg.wait_for_timeout(200)
+            await bot(n, 'Opus 5.6').click(); x = await espera_puesto(n, 'Opus 5.6 Medio'); check(await puesto(n) == 'Opus 5.6 Medio', f'{nom}: cambia de modelo y deja el esfuerzo {x}')
+            await bot(n, 'Máximo').click(); x = await espera_puesto(n, 'Opus 5.6 Máximo'); check(await puesto(n) == 'Opus 5.6 Máximo', f'{nom}: cambia el esfuerzo {x}')
+            await bot(n, 'Fable 5.2').click(); await bot(n, 'Alto').click(); x = await espera_puesto(n, 'Fable 5.2 Alto', 12); check(await puesto(n) == 'Fable 5.2 Alto', f'{nom}: los dos seguidos, sin esperar {x}')
+            await bot(n, 'Opus 3').click(); x = await espera_puesto(n, 'Opus 3 Alto', 12); check(await puesto(n) == 'Opus 3 Alto', f'{nom}: uno de «Más modelos» {x}')
+            await n.pg.wait_for_timeout(500)
+            check(not fallos() and await n.pg.locator('[role=menu]').count() == 0 and await n.pg.locator(SEL).is_visible(), f'{nom}: sin avisos de fallo, menús cerrados y el selector sigue abierto')
+            check((await n.pg.locator('.ProseMirror').inner_text()).strip() == 'mi texto a medias' and not await n.enviados(), f'{nom}: tu texto intacto y nada enviado')
+            check(not n.errs, f'{nom}: sin errores {n.errs[:2]}')
+    # Fable apagado en el menú: se explica, no es un fallo de la app
     async with Nav() as n:
-        await n.opc(); await n.pon({'cfg': {'ctx': False}})
-        await n.pg.goto(NEW); await n.pg.wait_for_timeout(3000)
-        async def rec(t):
-            await n.pg.click('.ProseMirror'); await n.pg.keyboard.press('Control+a'); await n.pg.keyboard.press('Backspace'); await n.pg.keyboard.type(t); await n.pg.wait_for_timeout(700)
-            return await n.pg.locator(REC).inner_text() if await n.pg.locator(REC).is_visible() else ''
-        for t, q in [('dime la capital de noruega', 'Haiku 5.5 · Bajo'), ('traduce al ingles buenas noches', 'Sonnet 5.6 · Bajo'), ('como hago una paella', 'Sonnet 5.6 · Medio'), ('puedo tomar ibuprofeno con alcohol', 'Opus 5.6 · Alto'), ('quiero hacer un videojuego', 'Opus 5.6 · Máximo')]:
-            v = await rec(t); check(q in v, f'«{t}» -> {v}')
-        r = await n.pg.locator(REC).bounding_box(); c = await n.pg.locator('._of10g').bounding_box()
-        check(r and c and abs(r['y'] + r['height'] - c['y']) < 14 and r['x'] + r['width'] <= c['x'] + c['width'], f'sale pegada a la caja, encima y dentro de su ancho {r} {c}'); await n.pg.screenshot(path=CAPT + '/fiel_rec.png')
-        await n.pg.click(REC); await n.pg.wait_for_timeout(2500); check(await n.pg.evaluate('etiqueta()') == 'Opus 5.6 Máximo', f"pulsarla pone los dos: {await n.pg.evaluate('etiqueta()')}")
-        await n.pg.keyboard.press('Enter'); await n.pg.wait_for_timeout(1800)
-        for t, q in [('no funciona', 'Opus 5.6 · Máximo'), ('dale', 'Opus 5.6 · Máximo'), ('a que te refieres', 'Sonnet 5.6 · Alto'), ('capital de peru', 'Haiku 5.5 · Bajo'), ('cambia el color del boton', 'Opus 5.6 · Extra alto')]:
-            v = await rec(t); check(q in v, f'dentro del proyecto, «{t}» -> {v}')
+        await abre(n, dict(fable='apagado')); await n.pg.click('[data-testid="model-selector-dropdown"]'); await bot(n, 'Fable 5.2').click(); await n.pg.wait_for_timeout(3500)
+        t = await n.pg.locator(P + '#toast').inner_text(); check(await puesto(n) == 'Haiku 5.5 Medio' and 'sale apagado' in t and 'se paga aparte' in t and not fallos(), f'Fable apagado: lo explica y no cuenta como fallo ({t})')
+    # Claude pregunta antes de ponerlo (se paga aparte): la ventana se ve y la app no contesta
+    async with Nav() as n:
+        await abre(n, dict(fable='pregunta')); await n.pg.click('[data-testid="model-selector-dropdown"]'); await bot(n, 'Fable 5.2').click(); await n.pg.wait_for_timeout(1500)
+        d = n.pg.locator('[role=dialog]:has(#creditos)'); t = await n.pg.locator(P + '#toast').inner_text()
+        check(await d.is_visible() and await d.evaluate('e => getComputedStyle(e).opacity') == '1' and not await n.pg.evaluate('!!window.__pagado'), 'pregunta de pago: se queda a la vista y nadie la ha aceptado')
+        check(await puesto(n) == 'Haiku 5.5 Medio' and 'decide tú' in t and not fallos(), f'pregunta de pago: avisa y no cuenta como fallo ({t})'); await n.pg.screenshot(path=CAPT + '/fiel_pregunta.png')
+        await n.pg.click('#cancelar'); await n.pg.wait_for_timeout(300); await n.pg.click('[data-testid="model-selector-dropdown"]'); await bot(n, 'Sonnet 5.6').click(); x = await espera_puesto(n, 'Sonnet 5.6 Medio'); check(await puesto(n) == 'Sonnet 5.6 Medio', f'y después se puede elegir otro {x}')
+    # Un modelo que ya no está: avisa con el menú entero dentro, sin nada del usuario
+    async with Nav() as n:
+        await abre(n, {}, lista=TODOS + ['Opus 9']); await escribe(n.pg, 'mi texto privado'); await n.pg.click('[data-testid="model-selector-dropdown"]'); t0 = time.time(); await bot(n, 'Opus 9').click()
+        await hasta(lambda: asyncio.sleep(0, bool(fallos())), 14); dt = time.time() - t0; b = fallos()[0]['body'] if fallos() else ''
+        check('no encuentro opus 9' in b and 'MENÚ DE CLAUDE' in b and 'data-model-id=claude-sonnet-5-6' in b and 'data-model-id=claude-3-opus-20240229' in b and 'PASOS' in b, f'modelo que no existe: el aviso lleva el menú entero ({dt:.1f} s)')
+        check('privado' not in b and 'Marcos' not in b and 'correr' not in b, 'el aviso no lleva nada tuyo'); await n.pg.wait_for_timeout(800)
+        check(await n.pg.locator('[role=menu]').first.is_visible() and await puesto(n) == 'Haiku 5.5 Medio', 'y se abre el menú de Claude para que elijas ahí')
+    # La lista se lee sola al abrir el selector tras una versión nueva, sin colar el aviso «Fable se paga…»
+    async with Nav() as n:
+        await abre(n, dict(fable='apagado'), lista=['Opus 5.6', 'Fable', 'Fable 5.2'], ver='2.7.0'); await n.pg.click('[data-testid="model-selector-dropdown"]'); await n.pg.wait_for_timeout(3500)
+        t = (await n.pg.locator(SEL).inner_text()).split('\n'); check('Fable' not in t and all(k in t for k in ['Opus 4.6', 'Opus 3', 'Sonnet 5', 'Haiku 5.5', 'Fable 5.1']), f'lista completa y sin «Fable» a secas: {t}')
+        check(t.index('Fable 5.1') > t.index('Haiku 5.5') and any('se paga aparte' in x for x in t), 'Fable va al final, con su aviso'); await n.pg.screenshot(path=CAPT + '/fiel_selector.png')
+        async def llega():
+            return next((x['body'] for x in probar.issues() if x['title'].startswith('[estado]') and 'El menú de modelos de Claude' in x['body']), None)
+        b = await hasta(llega, 15) or ''; check('data-model-id=claude-opus-5-6' in b and f'"con": "{VER}"' in b, 'el parte de estado lleva cómo es el menú de verdad')
+        check('ecomendado' not in '\n'.join(t) and not await n.pg.locator(P + '#rec').count(), 'ni rastro de la recomendación')
+
+async def ias():
+    async with Nav() as n:
+        await abre(n, {}, desde='Opus 5.6', lista=TODOS + ['Opus 5.7'])
+        A = P + '#ias'; cuerpo = n.pg.locator(P + '#iasc')
+        await escribe(n.pg, 'quiero hacer un videojuego'); await n.pg.wait_for_timeout(1500)
+        check('ecomendado' not in await n.pg.locator(P + '.w').inner_text(), 'al escribir no sale ninguna recomendación'); await n.pg.screenshot(path=CAPT + '/fiel_escribiendo.png')
+        await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(400); t = await cuerpo.inner_text()
+        check(await n.pg.locator(A).is_visible() and all(k in t for k in ['Claude', 'Gemini', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5', 'Fable 5.2', 'Neon', 'Esfuerzo', 'Máximo']), 'el botón «IAs» abre el panel con las dos')
+        check(t.count('Es el que tienes puesto') == 1 and 'Opus 5.7' in t and 'todavía no tiene ficha' in t, 'marca el modelo puesto, y uno nuevo de tu cuenta sale aunque no tenga ficha')
+        await n.pg.screenshot(path=CAPT + '/fiel_ias.png'); await n.pg.keyboard.type('zzz'); await n.pg.keyboard.press('Enter'); check((await n.pg.locator('.ProseMirror').inner_text()).strip() == 'quiero hacer un videojuego' and not await n.enviados(), 'con el panel abierto, las teclas no van al chat')
+        await n.pg.click(P + '[data-parte=otras]'); t = await cuerpo.inner_text(); check(all(k in t for k in ['ChatGPT', 'DeepSeek', 'Perplexity', 'Grok', 'Gemma']) and 'Esfuerzo' not in t, 'la otra pestaña, con las demás')
+        e = await cuerpo.locator('a').evaluate_all('l => l.map(a => [a.href, a.target, a.rel])'); check(len(e) >= 4 and all(h.startswith('https://') and b == '_blank' and 'noopener' in r for h, b, r in e), 'los enlaces se abren aparte'); await n.pg.screenshot(path=CAPT + '/fiel_ias_otras.png')
+        await n.pg.keyboard.press('Escape'); check(not await n.pg.locator(A).is_visible() and await n.pg.evaluate("document.activeElement.classList.contains('ProseMirror')"), 'Esc lo cierra y vuelves a la caja')
+        await n.pg.click(P + '#iasb'); await n.pg.click(P + '#iasx'); check(not await n.pg.locator(A).is_visible(), 'la × también lo cierra')
+        await n.pg.click('[data-testid="model-selector-dropdown"]'); await n.pg.wait_for_timeout(200); await n.pg.click(SEL + ' >> [data-ias]'); check(await n.pg.locator(A).is_visible() and not await n.pg.locator(SEL).is_visible(), 'se abre también desde el selector'); await n.pg.click(P + '#iasx')
+        for w in (1300, 700, 500, 390):
+            await n.pg.set_viewport_size({'width': w, 'height': 700}); await n.pg.click(P + '#iasb')
+            for k in ('tuyas', 'otras'):
+                await n.pg.click(P + f'[data-parte={k}]'); m = await cuerpo.evaluate("e => [e.scrollWidth <= e.clientWidth, e.getBoundingClientRect().left >= 0, [...e.querySelectorAll('h3, b, p, dt, dd, a, small')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth) })]"); check(all(m), f'ancho {w}, «{k}»: nada se sale {m}')
+            await n.pg.click(P + '#iasx')
+        await n.pg.set_viewport_size({'width': 1300, 'height': 820})
+        async def parte():
+            return next((x['body'] for x in probar.issues() if x['title'].startswith('[estado]') and 'SIN FICHA' in x['body']), None)
+        b = await hasta(parte, 15) or ''; check('SIN FICHA: Opus 5.7' in b, 'el parte de estado dice qué modelo no tiene ficha')
+        g = await n.ctx.new_page(); await g.goto('https://gemini.google.com/app'); await g.wait_for_timeout(4000); await g.click(P + '#iasb'); await g.wait_for_timeout(300)
+        t = await g.locator(P + '#iasc').inner_text(); check(t.strip().startswith('Gemini') and 'Es el que tienes puesto' not in t, 'en Gemini sale Gemini primero'); await g.screenshot(path=CAPT + '/fiel_ias_gemini.png')
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
-PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'recomendar': recomendar}
+PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'selector': selector, 'ias': ias}
 if __name__ == '__main__':
     os.makedirs(CAPT, exist_ok=True); os.environ['FIEL'] = '1'
     srv = probar.arrancar_servidor()

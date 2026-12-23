@@ -8,8 +8,8 @@ const PUENTE = (() => {
   const MARK = '⟦Puente⟧';
   const END = '⟦/Puente⟧';
   const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
-  const DEF = { mode: 'auto', ctx: true, capture: true, back: true, countdown: 5, barPos: null, barMin: false, lastVer: '', recomendar: true, selector: true, updToast: '' };
-  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon'];
+  const DEF = { mode: 'auto', ctx: true, capture: true, back: true, countdown: 5, barPos: null, barMin: false, lastVer: '', selector: true, updToast: '' };
+  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon', 'tarea'];
   const norm = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.;,:!¡¿?\s]+$/g, '').trim();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -26,7 +26,8 @@ const PUENTE = (() => {
       update: d.update || null,
       away: d.away || null,
       sabe: d.sabe || {},
-      buzon: d.buzon || null
+      buzon: d.buzon || null,
+      tarea: d.tarea || null
     };
   }
   // Freno para no entrar en un bucle de recargas: como mucho 3 por versión cada hora

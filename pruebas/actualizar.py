@@ -67,7 +67,7 @@ def abrir(ud): return C(ud, RED)
 def pagina(c, url='https://claude.ai/chat/abc'):
     return c.cmd('Target.createTarget', {'url': url})['targetId']
 
-def caso(nombre, vieja, nueva, ver, borrador=False, puentes=False):
+def caso(nombre, vieja, nueva, ver, borrador=False, puentes=False, restos=False):
     print('--', nombre)
     w = tempfile.mkdtemp(); ud, x = w + '/ud', w + '/ext'
     try:
@@ -79,6 +79,8 @@ def caso(nombre, vieja, nueva, ver, borrador=False, puentes=False):
         fondo(c, uid, "chrome.storage.local.set({gh:{repo:'a/b',token:'llave-de-prueba',status:'ok'}})")
         if puentes:   # el borrador que dejaban las versiones viejas, junto a un archivo del usuario
             c.ev(pagina(c), "localStorage.setItem('LSS-new:attachment', JSON.stringify({value:[1,2,3].map(i=>({id:'v'+i,file_name:'puente-contexto.txt'})).concat({id:'mio',file_name:'mis-apuntes.txt'})}))"); time.sleep(1)
+        if restos:    # lo que dejó guardado la recomendación de modelo, que se quitó en la 2.8
+            fondo(c, uid, "chrome.storage.local.set({cfg:{recomendar:false,ctx:false,barMin:false}, menuModelos:{modelos:['Sonnet 5.6','Fable','Opus 5.6','Fable 5.2'],niveles:{},t:Date.now()}, saludOk:{claude:{recomendacion:{ver:'2.7.0',t:1},send:{ver:'2.7.0',t:1}}}})")
         antes = fondo(c, uid, CODIGO); time.sleep(1); c.close()
         shutil.rmtree(x); shutil.copytree(nueva, x)          # la app se actualiza con Chrome cerrado
         c = abrir(ud); t = pagina(c); time.sleep(2)
@@ -88,6 +90,10 @@ def caso(nombre, vieja, nueva, ver, borrador=False, puentes=False):
         d = fondo(c, uid, CODIGO)
         check(d == ver and antes != ver, f'{nombre}: el fondo pasa de {antes} a {d}')
         check((fondo(c, uid, "chrome.storage.local.get('gh').then(d => d.gh.token)")) == 'llave-de-prueba', f'{nombre}: la llave sigue guardada')
+        if restos:
+            v = fondo(c, uid, "chrome.storage.local.get(['cfg','saludOk','menuModelos'])")
+            check('recomendar' not in v['cfg'] and v['cfg']['ctx'] is False and 'recomendacion' not in v['saludOk']['claude'] and 'send' in v['saludOk']['claude'], f'{nombre}: se limpian los restos de la recomendación y se respetan tus ajustes {v["cfg"]}')
+            check(c.ev(t, "typeof document.querySelector('#puente-ia')") == 'object', f'{nombre}: con la lista de modelos vieja la barra sale igual')
         if puentes:
             v = json.loads(c.ev(t, "localStorage.getItem('LSS-new:attachment')")); check([x['file_name'] for x in v['value']] == ['mis-apuntes.txt'], f'{nombre}: el borrador ya no tiene «puente» y tu archivo sigue')
         if borrador:
@@ -111,6 +117,7 @@ def de_git(commit):
 if __name__ == '__main__':
     srv = probar.arrancar_servidor()
     try:
+        caso('desde 2.7.0', de_git('ca0f8fa'), RAIZ + '/extension', NUEVA, restos=True)
         caso('desde 2.6.0', de_git('70c2cd0'), RAIZ + '/extension', NUEVA, puentes=True)
         caso('desde 2.1.2', de_git('b9dfee3'), RAIZ + '/extension', NUEVA)
         caso('desde 2.1.0', de_git('e435171'), RAIZ + '/extension', NUEVA)
