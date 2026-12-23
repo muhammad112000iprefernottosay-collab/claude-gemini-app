@@ -5,3 +5,6 @@
 .puente-ctx{border:1px solid #8884;border-radius:10px;padding:6px 10px;margin:4px 0;font:13px/1.4 system-ui,sans-serif;color:inherit;background:#8881}
 .puente-ctx button{border:0;background:none;color:inherit;text-decoration:underline;font:600 13px system-ui,sans-serif;cursor:pointer;padding:0;margin-left:6px}
 .puente-ctx .q{margin-top:6px;white-space:pre-wrap}
+
+/* Mientras la app mira el menú de modelos de Gemini para saber tu plan (content.js, leerMenuPlan) */
+html[data-puente-lee] .cdk-overlay-container{opacity:0!important;transition:none!important}

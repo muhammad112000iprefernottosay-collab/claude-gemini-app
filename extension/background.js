@@ -3,7 +3,7 @@
 importScripts('shared.js', 'sincro.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.9.0';
+const CODIGO = '2.9.1';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
@@ -338,7 +338,7 @@ function textoEstado(partes) {
     out.push(`Memoria: Claude ${M.claude}, Gemini ${M.gemini}, tuyas ${M.tu}, sin pasar a Claude ${M.sinPasar}${M.buzon ? `, buzón ${M.buzon.t ? fecha(M.buzon.t) : 'sin leer'}${M.buzon.error ? ' (' + M.buzon.error + ')' : ''}` : ''}. Notas puestas ${v.notas}, confirmadas ${v.notasOk}${v.sinNota ? ', no puesta: ' + v.sinNota : ''}${v.lista ? '. Al pedirle la lista, ' + v.lista : ''}${v.menu ? '. Al cambiar de modelo, ' + v.menu : ''}${v.error ? '. ERRORES: ' + v.error : ''}`);
     const A = p.d.ias; if (A && k.startsWith('claude')) out.push(`Panel de IAs: datos del ${A.fecha}${A.sinFicha.length ? ', SIN FICHA: ' + A.sinFicha.join(', ') : ', todos los modelos de la cuenta tienen ficha'}`);
     const Q = Object.entries(p.d.planes || {}); if (Q.length) out.push('Planes: ' + Q.map(([a, v]) => `${NAME[a]} ${v.p} (${{ pagina: 'lo pone la página', tu: 'lo ha marcado él', quiza: 'solo se supone' }[v.de] || '?'})`).join(' · '));
-    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), ...(p.cab ? ['', 'La parte de arriba de la página (aún no se ha visto ahí qué plan tiene):', '', FENCE, p.cab.split(FENCE).join("'''"), FENCE] : []), ...(p.menu && k === conMenu ? ['', 'El menú de modelos de Claude:', '', FENCE, p.menu.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
+    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), ...(p.cab ? ['', p.d.planes && p.d.planes.gemini && p.d.planes.gemini.de === 'pagina' ? 'De dónde se ha leído su plan de Gemini:' : 'La parte de arriba de la página (aún no se ha podido leer qué plan tiene):', '', FENCE, p.cab.split(FENCE).join("'''"), FENCE] : []), ...(p.menu && k === conMenu ? ['', 'El menú de modelos de Claude:', '', FENCE, p.menu.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
   }
   return out.join('\n').slice(0, 64000);
 }

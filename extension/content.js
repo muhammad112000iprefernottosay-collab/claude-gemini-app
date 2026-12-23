@@ -695,7 +695,10 @@
     const texto = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
     if (SITE === 'claude') {
       for (const b of document.querySelectorAll('[data-testid="user-menu-button"], aside button, nav button, [data-testid="sidebar"] button')) {
-        const m = visible(b) && !host.contains(b) && (b.innerText || '').replace(/\s+/g, ' ').match(/(?:^|\s)(?:plan (free|gratuito|gratis|pro|max|ultra)|(free|pro|max|ultra) plan)(?:\s|$)/i);
+        if (!visible(b) || host.contains(b)) continue;
+        const t = (b.innerText || '').replace(/\s+/g, ' ').trim(), abajo = b.getBoundingClientRect().bottom > innerHeight - 110;
+        // «Marcos · Pro», «Plan Pro», «Pro plan»
+        const m = t.match(/(?:^|\s)(?:plan (free|gratuito|gratis|pro|max|ultra)|(free|pro|max|ultra) plan)(?:\s|$)/i) || (abajo && t.length < 80 && t.match(/[·•\s](free|gratuito|gratis|pro|max|ultra)$/i));
         if (m) return { p: PLANES[(m[1] || m[2]).toLowerCase()], de: 'pagina' };
       }
       return null;
@@ -715,9 +718,61 @@
     await chrome.storage.local.set({ planes: { ...planes, [site]: { p, de, pag: pag ?? ya.pag ?? '', t: Date.now() } } });
     await refresh();
   }
+  // Lo más seguro en Gemini: su menú de modelos solo deja elegir los de tu plan. Gratis, solo Auto; con Plus se
+  // añade Helium; con Pro, Neon; con Ultra, Carbon. Los demás no salen o salen con un candado.
+  const MODOS = [['ultra', /^(?:gemini )?(?:[\d.]+ )?carbon\b/i], ['pro', /^(?:gemini )?(?:[\d.]+ )?(?:neon|argon)\b/i], ['plus', /^(?:gemini )?(?:[\d.]+ )?(?:helium|hydrogen)\b/i], ['gratis', /^auto(?:m[aá]tico)?(?![a-zá-ú])/i]];
+  const botonModo = () => document.querySelector('button[data-test-id="bard-mode-menu-button"], [data-test-id="bard-mode-menu-button"] button, bard-mode-switcher button');
+  let planFoto = '', leyendoPlan = false, planIntentos = 0, ultimaTecla = 0;
+  if (SITE === 'gemini') addEventListener('keydown', e => { if (e.isTrusted) ultimaTecla = Date.now(); }, true);
+  function leerModos() {
+    const hay = new Set(); let caja = null;
+    for (const f of document.querySelectorAll('.cdk-overlay-container [role^="menuitem"], .cdk-overlay-container [role="option"], .cdk-overlay-container button, [role="menu"] [role^="menuitem"], [role="listbox"] [role="option"]')) {
+      if (!f.getClientRects().length || host.contains(f)) continue;
+      // el nombre es la primera línea que empieza por un modelo; la explicación de Auto nombra a otros
+      const lineas = (f.innerText || '').split('\n').map(l => l.trim()); let k = null;
+      for (const l of lineas) { k = MODOS.find(([, r]) => r.test(l)); if (k) break; }
+      if (!k) continue;
+      caja = f.closest('.cdk-overlay-pane, [role="menu"], [role="listbox"]') || f.parentElement;
+      const cerrado = f.disabled || f.getAttribute('aria-disabled') === 'true' || !!f.querySelector('[fonticon*="lock"], [data-mat-icon-name*="lock"], [aria-label*="lock" i]') || lineas.some(l => /^(lock(ed|_\w+)?|bloquead[oa]|upgrade.*|subscribe.*|suscr[ií].*|mejorar?( el| de)? plan.*)$/i.test(l));
+      if (!cerrado) hay.add(k[0]);
+    }
+    if (caja) planFoto = PIEZAS.snapshot(70, 3000, caja);
+    return hay.size ? MODOS.find(([p]) => hay.has(p))[0] : '';
+  }
+  // Abre ese menú sin que se vea (pagina.css lo hace transparente), lo lee y lo cierra. Nunca mientras escribes
+  async function leerMenuPlan() {
+    const b = botonModo(), ed = findComposer();
+    if (leyendoPlan || planIntentos > 2 || !b || !visible(b) || b.disabled || b.getAttribute('aria-expanded') === 'true' || generating() || !ed || composerText(ed) || Date.now() - ultimaTecla < 2500) return '';
+    leyendoPlan = true; planIntentos++; const foco = document.activeElement; let p = '', antes = null;
+    document.documentElement.setAttribute('data-puente-lee', '');
+    try {
+      b.click();
+      for (let i = 0; i < 25; i++) { await sleep(80); p = leerModos(); if (p && p === antes) break; antes = p; }   // dos lecturas iguales: ya está entero
+      const abierto = () => b.getAttribute('aria-expanded') === 'true' || !!document.querySelector('.cdk-overlay-backdrop');
+      for (const cierra of [() => document.querySelector('.cdk-overlay-backdrop')?.click(), () => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true, cancelable: true })), () => b.click()]) {
+        if (!abierto()) break;
+        cierra(); for (let i = 0; i < 10 && abierto(); i++) await sleep(60);
+      }
+    } catch (e) { apuntarError('leer plan', e); }
+    finally {
+      document.documentElement.removeAttribute('data-puente-lee'); leyendoPlan = false;
+      if (foco && foco !== document.body && foco.isConnected && document.activeElement !== foco && !host.contains(document.activeElement)) foco.focus();
+    }
+    return p;
+  }
+  // Y si el menú lo abres tú, se aprovecha para mirarlo
+  if (SITE === 'gemini') setInterval(() => { if (!leyendoPlan && alive() && D && !privado() && botonModo()?.getAttribute('aria-expanded') === 'true') { const p = leerModos(); if (p) aplicarPlan({ p, de: 'pagina' }).catch(() => {}); } }, 700);
   async function mirarPlan() {
     if (!alive() || !D || privado()) return;
-    const v = verPlan(), ya = D.planes[SITE] || {}; if (!v) return;
+    let v = verPlan(); const ya = D.planes[SITE] || {};
+    if (SITE === 'gemini' && (!v || v.de === 'quiza') && (!ya.p || ya.de === 'quiza' || (ya.de === 'pagina' && Date.now() - ya.t > 7 * 864e5))) {
+      const p = await leerMenuPlan();
+      if (p) { await ponerPlan(SITE, p, 'pagina', p); if (!$('ias').hidden) pintarIas(); mandarEstado(); return; }
+    }
+    await aplicarPlan(v);
+  }
+  async function aplicarPlan(v) {
+    const ya = D.planes[SITE] || {}; if (!v) return;
     if (v.de === 'quiza') { if (ya.p) return; }                          // una sospecha no cambia lo que ya se sabía
     else if (ya.pag === v.p && (ya.p === v.p || ya.de === 'tu')) return;   // si lo cambiaste tú viendo lo que ponía, manda lo tuyo
     await ponerPlan(SITE, v.p, v.de, v.de === 'pagina' ? v.p : ''); if (!$('ias').hidden) pintarIas();
@@ -744,6 +799,7 @@
     const p = $('ias'); p.hidden = !(si === undefined ? p.hidden : si); $('iasb').setAttribute('aria-expanded', String(!p.hidden));
     if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden) ed.focus(); return; }
     $('panel').hidden = true; abrirInfo(false); cerrarSel(); pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
+    if (SITE === 'gemini' && !(D.planes.gemini || {}).p) mirarPlan().catch(() => {});
   }
   $('iasb').onclick = () => abrirIas();
   $('iasx').onclick = () => abrirIas(false);
@@ -1258,7 +1314,7 @@
         menu: SITE === 'claude' ? { modelos: menuVisto.modelos, niveles: menuVisto.niveles, puesto: MODELOS.leer(), leido: menuVisto.t, con: menuVisto.ver } : null,
         ias: { fecha: IAS.fecha, sinFicha: IAS.faltan(menuVisto.modelos) }, planes: D.planes,
         chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight, lang: document.documentElement.lang || ''
-      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '', menu: SITE === 'claude' ? menuVisto.foto || '' : '', cab: SITE === 'gemini' ? cabecera() : '' });
+      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '', menu: SITE === 'claude' ? menuVisto.foto || '' : '', cab: SITE === 'gemini' ? planFoto || cabecera() : '' });
     } catch (e) {}
   }
   // Informe: lo arma la extensión y lo manda la parte de fondo (que tiene la llave de GitHub)

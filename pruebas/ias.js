@@ -20,8 +20,8 @@ for (const a of I.TUYAS) {
   }
 }
 const g0 = I.html('tuyas', { sitio: 'gemini' }), gp = I.html('tuyas', { sitio: 'gemini', planes: { gemini: { p: 'pro' } } }), corta = h => texto(h.slice(0, h.indexOf('</section>')));
-ok(/No veo qué plan de Gemini tienes/.test(g0) && (g0.match(/data-elige="gemini\|/g) || []).length === 4 && !/Neon/.test(corta(g0)), 'si no se sabe tu plan de Gemini, lo pregunta y no se inventa nada');
-ok(/Neon 59/.test(corta(gp).replace(/ Gasta bastante Pensar a fondo y trabajos complicados\./, '')) && /Fuera de tu plan: Carbon/.test(corta(gp)) && !/No veo qué plan/.test(gp), 'con Pro: Neon sí, y Carbon fuera del plan');
+ok(/No he conseguido leer tu plan de Gemini/.test(g0) && /Lo leo solo en cuanto entres en Gemini/.test(I.html('tuyas', { sitio: 'claude' })) && (g0.match(/data-elige="gemini\|/g) || []).length === 4 && !/Neon/.test(corta(g0)), 'si no se sabe tu plan de Gemini, lo pregunta y no se inventa nada');
+ok(/Neon 59/.test(corta(gp).replace(/ Gasta bastante Pensar a fondo y trabajos complicados\./, '')) && /Fuera de tu plan: Carbon/.test(corta(gp)) && !/leer tu plan|leído tu plan/.test(gp), 'con Pro: Neon sí, y Carbon fuera del plan');
 ok(['opus', 'sonnet', 'haiku', 'fable'].every(f => I.TUYAS[0].modelos.filter(m => m.fam === f).length === 1), 'una ficha por familia de Claude');
 const nota = n => { const [f, v] = n.toLowerCase().split(' '); const m = I.TUYAS.flatMap(a => a.modelos).find(x => (x.nombre || '').toLowerCase() === f || (x.fam === f && x.ver === v)); return m && m.nota; };
 const fable = I.TUYAS[0].modelos.find(m => m.fam === 'fable'), opus = I.TUYAS[0].modelos.find(m => m.fam === 'opus');
@@ -34,7 +34,7 @@ for (const x of I.PLANES.filter(y => y.ia === 'gemini')) ok(x.precio.startsWith(
 const pr = n => euros(I.PLANES.find(x => x.nombre === n).precio); ok(Math.round(pr('Claude Max') / pr('Google AI Pro')) === 5, 'lo de «cinco veces menos» cuadra con los precios');
 const pl = (c, g) => { const h = I.html('planes', { planes: { ...(c && { claude: { p: c } }), ...(g && { gemini: { p: g } }) } }); return [...h.matchAll(/<h3>([^<]+)/g)].map(m => m[1]).join(); };
 ok(pl('pro', '') === 'Google AI Pro,Claude Max,Google AI Plus,ChatGPT Plus' && pl('pro', 'pro') === 'Claude Max,ChatGPT Plus' && pl('max', 'plus') === 'Google AI Pro,ChatGPT Plus' && pl('ultra', 'ultra') === 'ChatGPT Plus', 'no te recomienda lo que ya tienes');
-ok(/No veo qué plan de Gemini/.test(I.html('tuyas', { planes: { gemini: { p: 'gratis', de: 'quiza' } } })), 'si el plan solo se supone, lo pregunta');
+ok(/Aún no he leído tu plan de Gemini/.test(I.html('tuyas', { planes: { gemini: { p: 'gratis', de: 'quiza' } } })), 'si el plan solo se supone, lo pregunta');
 ok(/Google AI Pro/.test(I.consejo('pro', '')) && /márcalo/.test(I.consejo('pro', '')) && !/márcalo/.test(I.consejo('pro', 'plus')) && /Claude Max/.test(I.consejo('pro', 'pro')) && /No te hace falta/.test(I.consejo('max', 'pro')), 'el consejo cambia según lo que tengas');
 ok(I.OTRAS.length >= 4 && I.OTRAS.every(x => x.nombre && x.para && x.porque && x.ojo && /^[\w.-]+\.\w+$/.test(x.web)), 'las otras: para qué, por qué, lo malo y dirección');
 const gratis = I.OTRAS.filter(x => x.nota != null && x.de !== 'el de pago');

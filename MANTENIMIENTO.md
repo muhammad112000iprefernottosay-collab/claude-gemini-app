@@ -180,9 +180,12 @@ hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueb
 general), «Planes que compensan» y «Otras IAs». Lo pidió el usuario en lugar de la recomendación automática de modelo,
 que se quitó en la 2.8 y **no hay que volver a poner**.
 
-- **De qué plan habla**: `verPlan` en `content.js` lo lee de la página (Claude lo pone junto al nombre; Gemini, en un
-  letrero de arriba). Si no lo ve, el panel lo pregunta con un clic. El parte dice de dónde ha salido («Planes: …») y, si
-  en Gemini no se ha encontrado, trae «La parte de arriba de la página»: con eso, añade la forma nueva a `verPlan`.
+- **De qué plan habla**: se lee solo; al usuario solo se le pregunta si falla (preguntárselo de entrada le sentó mal).
+  - Claude: `verPlan` en `content.js`, abajo a la izquierda, junto al nombre («nombre · Pro»).
+  - Gemini: `leerMenuPlan` abre su menú de modelos sin que se vea, lo lee y lo cierra. Lo que se puede elegir dice el plan
+    (`MODOS`): Auto, gratis; Helium, Plus; Neon, Pro; Carbon, Ultra. **Si Google cambia los nombres de los modelos, hay
+    que cambiar `MODOS`** además de `ias.js`. También sirve un letrero «PRO» arriba de la página.
+  - El parte dice de dónde ha salido («Planes: …») y trae el menú leído o, si no se pudo, la parte de arriba de la página.
 - **Cada plan** tiene su lista `da` (lo que trae) y cada modelo dice en qué planes entra (`en`).
 
 Se pone al día cuando `mirar.py` dice que hay modelos sin ficha o que los datos tienen más de 30 días:
@@ -194,7 +197,7 @@ Se pone al día cuando `mirar.py` dice que hay modelos sin ficha o que los datos
 - `hoy` es para avisos con fecha de final (se quitan solos). Bórralo cuando haya pasado.
 - Una ficha por familia de Claude, con la versión más nueva. Si cambia, cambia también `DE_SERIE` en `content.js`.
 - `FECHA` solo se cambia si se ha vuelto a comprobar todo. Después, `node pruebas/ias.js` y mira el panel en las
-  capturas de `fiel.py ias planes`.
+  capturas de `fiel.py ias planes menuplan`.
 
 ## El panel de la app
 
