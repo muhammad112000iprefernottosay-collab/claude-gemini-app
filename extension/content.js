@@ -171,6 +171,7 @@
   const pageCss = document.createElement('style');
   pageCss.textContent = `.puente-badge{display:inline-flex!important;align-items:center;margin-left:6px;padding:0 5px;border-radius:999px;font:700 9.5px/16px system-ui,sans-serif!important;color:#fff!important;background:linear-gradient(90deg,${COLOR.claude},${COLOR.gemini});vertical-align:middle;flex:none;letter-spacing:.2px}
   .puente-hide{display:none!important}
+  [data-puente-oculto]{display:none!important}
   .puente-ctx{border:1px solid #8884;border-left:4px solid ${COLOR[OTHER]};border-radius:10px;padding:7px 10px;margin:4px 0;font:13px/1.4 system-ui,sans-serif;color:inherit;background:#8881}
   .puente-ctx button{border:0;background:none;color:${COLOR[OTHER]};font:600 13px system-ui,sans-serif;cursor:pointer;padding:0;margin-left:6px}
   .puente-ctx .q{margin-top:6px;white-space:pre-wrap}`;
@@ -256,13 +257,54 @@
       return true;
     } finally { setTimeout(() => { sending = false; }, 400); }
   }
+  /* ---------- Las fichas de los archivos que adjunta la app: no se ven ---------- */
+  const PROPIO = /puente-(contexto|desde-(claude|gemini))/;
+  const NO_FICHA = '[contenteditable="true"], textarea, [data-testid="user-message"], .font-claude-response, .font-claude-message, nav, aside, header';
+  const LIMITE = NO_FICHA + ', input[type="file"], [data-testid="model-selector-dropdown"]';
+  // Cada ficha de la página cuyo nombre es de un archivo de la app: { ficha, nombre, enCaja }
+  function fichas() {
+    const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = w.nextNode())) {
+      const m = n.nodeValue.match(PROPIO), base = n.parentElement;
+      if (!m || !base || host.contains(base) || base.closest(NO_FICHA + ', script, style')) continue;
+      // Se sube hasta coger la ficha entera (nombre, líneas, «TXT», botón de quitar) y nada más
+      let el = base;
+      while (el.parentElement && el.parentElement !== document.body) {
+        const p = el.parentElement, t = p.textContent.replace(/\s+/g, ' ').trim();
+        if (p.querySelector(LIMITE) || t.length > 60 || t.split('puente-').length > 2) break;
+        const completa = /TXT|líneas|lines/i.test(el.textContent);
+        const sobra = [...p.children].some(h => h !== el && (h.matches('img') || h.querySelector('img') || (completa && h.textContent.trim())));
+        if (sobra) break;
+        el = p;
+      }
+      let q = el, enCaja = false;
+      for (let k = 0; k < 10 && q && q !== document.body; k++, q = q.parentElement) if (q.querySelector('[contenteditable="true"], textarea')) { enCaja = !q.querySelector('[data-testid="user-message"]'); break; }
+      if (!out.some(f => f.ficha === el)) out.push({ ficha: el, nombre: m[0], enCaja });
+    }
+    return out;
+  }
+  // Las esconde. Si en la caja hay dos iguales (un borrador que Claude recuperó, por ejemplo), quita las de más.
+  const quitadas = new WeakSet();
+  function esconderFichas() {
+    if (SITE !== 'claude') return;
+    const vistas = new Set();
+    for (const f of fichas()) {
+      if (!f.ficha.hasAttribute('data-puente-oculto')) f.ficha.setAttribute('data-puente-oculto', '');
+      if (!f.enCaja) continue;
+      if (!vistas.has(f.nombre)) { vistas.add(f.nombre); continue; }
+      const x = [...f.ficha.querySelectorAll('button')].find(b => /remove|quitar|eliminar|borrar|delete|close|cerrar/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.title || '')));
+      if (x && !quitadas.has(x)) { quitadas.add(x); x.click(); }
+    }
+  }
+  const enCaja = stem => fichas().filter(f => f.enCaja && f.nombre === stem).length;
+
   // Adjunta un texto como archivo en Claude (como si lo arrastraras). No envía nada.
   async function attachFile(text, name) {
     const file = new File([text], name, { type: 'text/plain' });
     const stem = name.replace(/\.txt$/, '');
-    const count = () => (document.body.innerText || '').split(stem).length - 1;
-    const base = count();
-    const seen = () => count() > base;
+    const base = enCaja(stem);
+    const seen = () => { const si = enCaja(stem) > base; if (si) esconderFichas(); return si; };
     const ed = findComposer();
     const inputs = PIEZAS.all('fileInput');
     let inp = null;
@@ -275,7 +317,7 @@
         inp.dispatchEvent(new Event('input', { bubbles: true }));
         inp.dispatchEvent(new Event('change', { bubbles: true }));
       } catch (e) {}
-      for (let i = 0; i < 16; i++) { if (seen()) return true; await sleep(250); }
+      for (let i = 0; i < 60; i++) { if (seen()) return true; await sleep(250); }
     }
     if (ed) {
       try {
@@ -710,7 +752,9 @@
     }
     const ed = await waitComposer(10000);
     if (!ed || location.href !== key || !isHome()) return;
-    await sleep(600);
+    // Claude guarda el borrador con sus archivos: si ya está puesta, no se adjunta otra vez
+    for (let i = 0; i < 8; i++) { await sleep(250); if (enCaja('puente-contexto')) { esconderFichas(); return; } }
+    if (location.href !== key) return;
     const ok = await attachFile(text, 'puente-contexto.txt');
     funcCheck('adjuntar', ok);
     if (!ok) toast('No he podido adjuntar la memoria compartida. Puedes ponerla desde el menú ☰.');
@@ -1338,7 +1382,7 @@
       if (m.type === 'characterData') scan(m.target);
       else for (const n of m.addedNodes) scan(n);
     }
-    scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks();
+    scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks(); esconderFichas();
   });
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {
