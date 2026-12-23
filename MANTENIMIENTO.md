@@ -145,6 +145,11 @@ hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueb
   **Cuándo toca en la tarea diaria**: si algún archivo de la memoria es más nuevo que `t` (la lista de archivos ya
   trae las fechas), o si `mirar.py` lo pide. Se lee la memoria, se escribe el cuerpo entero del aviso con `PATCH` y
   sigue cerrado. Nunca contraseñas, llaves ni datos bancarios. Sin herramientas de memoria en la sesión, no se toca.
+- Al pedir la lista siempre tiene que volver al menos una línea («Recordar: nada» si no sabe nada). El parte dice cómo
+  ha ido: «ha contado N cosas», «dice que no sabe nada más» o «ha contestado sin contar lo que sabe». Solo lo último
+  es un fallo: revisa cómo se le pide (`PEDIR` en `sincro.js`).
+- Las respuestas se leen cuando la página lleva un rato quieta, **con tope** (`conCalma` en `content.js`). Sin tope, en
+  una página que no para de moverse no se leían nunca: pasaba hasta la 2.8.0.
 - La nota y esas líneas se esconden en la página (`tapar()`), poniendo una copia; el original no se toca.
 - No leer la memoria por direcciones internas de Claude, ni guardar en la memoria de Claude lo que venga de un
   archivo o de GitHub: eso solo entra con un mensaje del usuario.

@@ -141,6 +141,22 @@ async def memoria():
             return next((x['body'] for x in probar.issues() if x['title'].startswith('[estado]') and 'sin contar lo que sabe' in x['body']), None)
         b = await hasta(dicho, 20); check(bool(b), 'si contesta sin contar lo que sabe, el parte lo dice')
         s = await n.st('sabe'); check(not s['claude']['lista'], 'y se le vuelve a pedir en el siguiente chat nuevo')
+    # «Recordar: nada» sí es una respuesta: no se le vuelve a pedir y no es un fallo
+    async with Nav() as n:
+        await n.opc(); await n.pon({'mem': G, 'gh': {'repo': 'yo/privado', 'token': 'llave-de-prueba', 'status': 'ok'}}); await n.pg.add_init_script("window.__sabe = ['Recordar: nada']")
+        await n.pg.goto(NEW); await n.pg.wait_for_timeout(3000); await escribe(n.pg, 'hola'); await n.pg.keyboard.press('Enter')
+        async def dicho():
+            return next((x['body'] for x in probar.issues() if x['title'].startswith('[estado]') and 'no sabe nada más' in x['body']), None)
+        b = await hasta(dicho, 20); s = await n.st('sabe'); v = (await ve(n.pg, '[data-testid="assistant-message"]'))[0]
+        check(bool(b) and s['claude']['lista'] and '✗' not in b.split('<details>')[0] and 'Recordar' not in v, 'si dice que no sabe nada más, vale como respuesta y no se ve')
+        check(not [x for x in await n.st('mem') if x['by'] == 'claude' and 'nada' in x['text']], 'y «nada» no se guarda como un dato')
+    # Una página que no para de moverse (en la 2.7 no se leía nunca lo que contaba Gemini)
+    async with Nav() as n:
+        await n.pg.add_init_script("addEventListener('DOMContentLoaded', () => setInterval(() => { let s = document.getElementById('tic'); if (!s) { s = document.createElement('i'); s.id = 'tic'; document.body.append(s); } s.textContent = String(Date.now()); }, 300))")
+        await n.pon({'mem': G[2:]}); await n.pg.goto('https://gemini.google.com/app'); await n.pg.wait_for_timeout(3500); await n.pg.click('.ql-editor'); await n.pg.keyboard.type('hola'); await n.pg.keyboard.press('Enter')
+        async def leido():
+            m = [x['text'] for x in await n.st('mem') if x['by'] == 'gemini']; return m if len(m) >= 3 else None
+        t = time.time(); m = await hasta(leido, 20); check(bool(m), f'página en movimiento: lo que cuenta Gemini se lee igual, en {time.time() - t:.0f} s {m}')
     # Casos en los que NO debe tocar nada
     async with Nav() as n:
         await n.opc(); await n.pon({'mem': G})

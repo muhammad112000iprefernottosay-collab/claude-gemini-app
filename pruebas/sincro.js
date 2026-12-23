@@ -30,4 +30,7 @@ ok(p.mem.filter(m => m.by === 'claude').length === 3 && !p.mem.some(m => m.id ==
 const p2 = S.poner(p.mem, 'claude', b, { espejo: true }); ok(p2.nuevos.length === 0 && p2.mem.filter(m => m.by === 'claude').map(m => m.id).sort().join() === p.mem.filter(m => m.by === 'claude').map(m => m.id).sort().join(), 'repetirlo no cambia nada');
 const p3 = S.poner(mem, 'gemini', { datos: ['Estudia informática'], instrucciones: [] }); ok(p3.mem.some(m => m.id === '1') && p3.nuevos.length === 1, 'lo que añade Gemini no borra lo anterior');
 ok(S.poner([], 'gemini', { datos: ['Vive en Madrid'], instrucciones: [] }, { gone: ['vive en madrid'] }).mem.length === 0, 'lo que borraste no vuelve');
+let q = S.leerLineas('Aquí tienes.\nRecordar: nada'); ok(q.nada && !q.datos.length && !S.leerLineas('Aquí tienes.').nada, '«Recordar: nada» no es lo mismo que no contestar');
+q = S.leerLineas('«Recordar:» Vive en Madrid\n- **Recordar:** Estudia\nInstrucción: Tutéame'); ok(q.datos.join() === 'Vive en Madrid,Estudia' && q.instrucciones.join() === 'Tutéame' && !q.nada, 'lee las líneas aunque vengan con comillas, guion o negrita');
+ok(g.texto.includes('«Recordar: nada»') && !/[\n\r]/.test(S.notaClaude({ mem: [], sabe: S.leerSabe({}), instr: '' }).texto), 'siempre pide al menos una línea, y a Claude le sigue llegando en una sola');
 console.log('\nFAILS:', mal); process.exit(mal ? 1 : 0);

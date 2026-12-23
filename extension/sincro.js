@@ -38,7 +38,8 @@ const SINCRO = (() => {
     return out;
   }
   const caducada = (site, sabe, ahora = Date.now()) => ahora - (sabe[site].lista || 0) > CADUCA[site];
-  const PEDIR = 'Al final de tu respuesta, sin título ni comentarios, escribe todo lo que ya sabes de mí por tu memoria, tus ajustes y nuestros chats: cada dato en una línea que empiece por «Recordar:» y cada instrucción mía sobre cómo responder en una que empiece por «Instrucción:». No incluyas contraseñas ni datos bancarios.';
+  // Siempre tiene que haber al menos una línea: así se distingue «no sé nada» de «no ha hecho caso»
+  const PEDIR = 'Además, al final de tu respuesta, sin título ni comentarios, escribe todo lo que ya sabes de mí por tu memoria, tus ajustes y nuestros chats, aunque no venga a cuento: mi app lee esas líneas y las esconde. Cada dato, en una línea que empiece por «Recordar:»; cada instrucción mía sobre cómo responder, en una que empiece por «Instrucción:». Si no sabes nada más de mí, escribe solo la línea «Recordar: nada». No incluyas contraseñas ni datos bancarios.';
   // En una línea, y sin «/», «@» ni «#» al empezar palabra, que en la caja de Claude abren menús
   const una = t => String(t || '').replace(/[⟦⟧]/g, '').replace(/\s+/g, ' ').replace(/(^|\s)[/@#]+(?=\S)/g, '$1').trim();
 
@@ -79,14 +80,14 @@ const SINCRO = (() => {
   // «Recor» mientras aún se está escribiendo
   const empieza = t => { const x = llano(String(t).replace(/^\s*(?:[-•*·–]|\d+[.)])?\s*[*_«"“]*/, '')); return x.length >= 3 && x.length < 11 && ['recordar', 'instruccion'].some(p => p.startsWith(x)); };
   function leerLineas(texto) {
-    const datos = [], instrucciones = [];
+    const datos = [], instrucciones = []; let nada = false;
     for (const l of String(texto || '').split('\n')) {
       const m = l.match(LINEA); if (!m) continue;
-      const t = m[2].replace(/\*\*/g, '').replace(/^\((claude|gemini|yo|t[uú])\)\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 300);
-      if (t.length < 3 || /^(ninguno|ninguna|nada|n\/a|none|no hay)\b/i.test(t)) continue;
+      const t = m[2].replace(/\*\*/g, '').replace(/^[»"”\s]+/, '').replace(/^\((claude|gemini|yo|t[uú])\)\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 300);
+      if (t.length < 3 || /^(ninguno|ninguna|nada|n\/a|none|nothing|no hay|no s[eé] nada)\b/i.test(t)) { nada = true; continue; }
       (/^i/i.test(m[1]) ? instrucciones : datos).push(t);
     }
-    return { datos, instrucciones };
+    return { datos, instrucciones, nada };
   }
   const pideLista = t => String(t || '').includes(INI) && /todo lo que ya sabes de m[ií]/i.test(t);
   // Quita la nota de un texto. { nota, resto }

@@ -344,8 +344,12 @@
     }
     return false;
   }
-  let logT = 0;
-  function scheduleLog() { clearTimeout(logT); logT = setTimeout(recordLog, 2500); }
+  // Hace f cuando la página lleva ms quieta. Hay páginas que no paran de moverse: con tope, lo hace igual.
+  function conCalma(f, ms, tope) {
+    let t = 0, desde = 0;
+    return (m = ms) => { const ya = Date.now(); if (!desde) desde = ya; clearTimeout(t); t = setTimeout(() => { desde = 0; f(); }, Math.max(50, Math.min(m, desde + tope - ya))); };
+  }
+  const scheduleLog = conCalma(() => recordLog(), 2500, 8000);
   async function recordLog() {
     if (!alive() || !D) return;
     const p = convPath(); if (!p) return;
@@ -732,20 +736,30 @@
   }
 
   /* ---------- Leer lo que contestan ---------- */
-  let capT = 0, capAntes = '', pedida = false;   // pedida: en esta página se le ha pedido la lista de lo que sabe
-  function scheduleCapture(ms = 2500) { clearTimeout(capT); capT = setTimeout(() => capture().catch(e => apuntarError('leer respuestas', e)), ms); }
-  async function capture() {
-    if (!alive() || !D || privado()) return;
-    if (generating()) return scheduleCapture();        // a medias se guardarían datos cortados
-    const ai = PIEZAS.all('ai').slice(-4), ahora = ai.map(x => (x.textContent || '').length).join();
-    if (ahora !== capAntes) { capAntes = ahora; if (ai.length) return scheduleCapture(1500); }
-    const mios = PIEZAS.all('user');
+  let pedida = false, leyendoResp = false;   // pedida: en esta página se le ha pedido la lista de lo que sabe
+  const scheduleCapture = conCalma(() => capture().catch(e => apuntarError('leer respuestas', e)), 2500, 4000);
+  addEventListener('pagehide', () => { if (pedida) capture(true).catch(() => {}); });   // si te vas enseguida
+  async function capture(ya) {
+    if (!alive() || !D || privado() || leyendoResp) return;
+    if (generating()) return ya ? undefined : scheduleCapture();        // a medias se guardarían datos cortados
+    leyendoResp = true;
+    try {
+      const largo = () => PIEZAS.all('ai').slice(-4).map(x => (x.textContent || '').length).join(), antes = largo();
+      if (!ya && antes) { await sleep(1200); if (generating() || largo() !== antes) return scheduleCapture(1500); }
+      await leerRespuestas();
+    } finally { leyendoResp = false; }
+  }
+  async function leerRespuestas() {
+    const ai = PIEZAS.all('ai').slice(-4), mios = PIEZAS.all('user');
+    // Se le acaba de pedir en este chat nuevo: su única respuesta es la que vale, aunque la página recorte tu mensaje
+    const recien = pedida && mios.length === 1;
     for (const a of ai) {
-      const L = SINCRO.leerLineas(textoLineas(a)); if (!L.datos.length && !L.instrucciones.length) continue;
+      const L = SINCRO.leerLineas(textoLineas(a)); if (!L.datos.length && !L.instrucciones.length && !L.nada) continue;
       // El mensaje tuyo que va justo antes: ¿llevaba la nota que pide la lista entera?
-      const u = mios.filter(m => m.compareDocumentPosition(a) & 4).pop(), lista = !!(u && SINCRO.pideLista(u.textContent));
-      if (!lista && !D.cfg.capture) continue;
-      const marca = SITE + SINCRO.huella((convPath() || '') + L.datos.join('|') + L.instrucciones.join('|'));
+      const u = mios.filter(m => m.compareDocumentPosition(a) & 4).pop(), lista = recien || !!(u && SINCRO.pideLista(u.textContent));
+      if (!lista && (!D.cfg.capture || (L.nada && !L.datos.length && !L.instrucciones.length))) continue;
+      if (lista) pedida = false;
+      const marca = SITE + SINCRO.huella((convPath() || '') + L.datos.join('|') + L.instrucciones.join('|') + (L.nada ? 'nada' : ''));
       const { leidos = [] } = await chrome.storage.local.get('leidos');
       if (leidos.includes(marca)) continue;
       const cur = await PUENTE.get(), p = SINCRO.poner(cur.mem, SITE, L, { gone: cur.gone, id: PUENTE.newId });
@@ -753,15 +767,15 @@
         await PUENTE.save({ mem: p.mem, leidos: leidos.concat(marca).slice(-400) });
         if (lista) await guardarSabe(x => { x[SITE].lista = Date.now(); });
         if (p.nuevos.length) toast(p.nuevos.length > 2 ? `${NAME[SITE]} ha compartido ${p.nuevos.length} cosas que sabe de ti.` : `${NAME[SITE]} recordará: ` + p.nuevos.map(m => m.text).join(' · '), 5000);
-        if (lista) { VISTO.lista = `ha contado ${L.datos.length + L.instrucciones.length} cosas`; await funcCheck('lista', true); mandarEstado(); }
+        if (lista) { const k = L.datos.length + L.instrucciones.length; VISTO.lista = k ? `ha contado ${k} cosas` : 'dice que no sabe nada más'; await funcCheck('lista', true); mandarEstado(); }
       } catch (e) { toast(e.message); }
     }
     // Se le pidió la lista aquí mismo y ha terminado de contestar sin darla: hay que saberlo. Se le vuelve a
     // pedir sola en el próximo chat nuevo.
-    const a = ai[ai.length - 1], u = pedida && a && mios.filter(m => m.compareDocumentPosition(a) & 4).pop();
-    if (u && SINCRO.pideLista(u.textContent) && (a.textContent || '').trim().length > 1) {
+    const a = ai[ai.length - 1];
+    if (recien && pedida && a && (a.textContent || '').trim().length > 1) {
       const L = SINCRO.leerLineas(textoLineas(a)); pedida = false;
-      if (!L.datos.length && !L.instrucciones.length) { VISTO.lista = 'ha contestado sin contar lo que sabe'; await funcCheck('lista', false, VISTO.lista); mandarEstado(); }
+      if (!L.datos.length && !L.instrucciones.length && !L.nada) { VISTO.lista = 'ha contestado sin contar lo que sabe'; await funcCheck('lista', false, VISTO.lista); mandarEstado(); }
     }
   }
   // Texto de una respuesta con un salto por línea, aunque esté tapado (innerText no los pone si no se ve)
@@ -780,28 +794,26 @@
   }
 
   /* =================== Marcas en la lista de chats y bloque plegado =================== */
-  let badgeT = 0;
-  function paintBadges(now) {
-    clearTimeout(badgeT);
-    badgeT = setTimeout(() => {
-      if (!D) return;
-      const linked = new Set(Object.values(D.chats).filter(c => c.claude && c.gemini).map(c => c[SITE]));
-      const mine = convPath();
-      for (const a of document.querySelectorAll('a[href]')) {
-        if (host.contains(a)) continue;
-        let p; try { p = new URL(a.href, location.href); } catch (e) { continue; }
-        if (p.origin !== location.origin) continue;
-        const pp = p.pathname.replace(/\/+$/, '');
-        const has = a.querySelector(':scope .puente-badge');
-        const want = linked.has(pp) && pp !== '';
-        if (want && !has) {
-          const b = document.createElement('span');
-          b.className = 'puente-badge'; b.textContent = 'C+G'; b.title = 'Chat compartido entre Claude y Gemini';
-          (a.querySelector('[class*="truncate"], .conversation-title, span') || a).appendChild(b);
-        } else if (!want && has) has.remove();
-      }
-      $('carry').title = mine && linked.has(mine) ? `Seguir este chat compartido en ${NAME[OTHER]}` : `Llevar este chat a ${NAME[OTHER]}`;
-    }, now ? 0 : 1200);
+  const paintBadges = now => { now ? setTimeout(marcarChats, 0) : marcarLuego(); };
+  const marcarLuego = conCalma(() => marcarChats(), 1200, 4000);
+  function marcarChats() {
+    if (!D) return;
+    const linked = new Set(Object.values(D.chats).filter(c => c.claude && c.gemini).map(c => c[SITE]));
+    const mine = convPath();
+    for (const a of document.querySelectorAll('a[href]')) {
+      if (host.contains(a)) continue;
+      let p; try { p = new URL(a.href, location.href); } catch (e) { continue; }
+      if (p.origin !== location.origin) continue;
+      const pp = p.pathname.replace(/\/+$/, '');
+      const has = a.querySelector(':scope .puente-badge');
+      const want = linked.has(pp) && pp !== '';
+      if (want && !has) {
+        const b = document.createElement('span');
+        b.className = 'puente-badge'; b.textContent = 'C+G'; b.title = 'Chat compartido entre Claude y Gemini';
+        (a.querySelector('[class*="truncate"], .conversation-title, span') || a).appendChild(b);
+      } else if (!want && has) has.remove();
+    }
+    $('carry').title = mine && linked.has(mine) ? `Seguir este chat compartido en ${NAME[OTHER]}` : `Llevar este chat a ${NAME[OTHER]}`;
   }
 
   /* =================== Lo que la app añade a los mensajes no se ve =================== */
@@ -1226,7 +1238,7 @@
     const n = k => D.mem.filter(m => m.by === k).length, fc = SINCRO.falta('claude', D.mem, S).length + (D.instr.trim() && S.claude.instr !== SINCRO.huella(D.instr) ? 1 : 0);
     const fila = (ok, t) => `<div class="hl"><b style="color:${ok ? '#1f8a4c' : '#b7791f'}">${ok ? '✓' : '·'}</b><span>${t}</span></div>`;
     return fila(S.claude.lista > 0, S.claude.lista ? `<b>Claude</b> ha contado lo que sabe de ti ${hace(S.claude.lista)}: ${n('claude')} cosas.` : '<b>Claude</b> contará lo que sabe de ti en tu próximo chat nuevo.') +
-      fila(S.gemini.lista > 0, S.gemini.lista ? `<b>Gemini</b> ha contado lo que sabe de ti ${hace(S.gemini.lista)}: ${n('gemini')} cosas.` : '<b>Gemini</b> contará lo que sabe de ti en tu próximo chat nuevo con él.') +
+      fila(S.gemini.lista > 0, S.gemini.lista ? (n('gemini') ? `<b>Gemini</b> ha contado lo que sabe de ti ${hace(S.gemini.lista)}: ${n('gemini')} cosas.` : `<b>Gemini</b> dice que no sabe nada más de ti (${hace(S.gemini.lista)}).`) : '<b>Gemini</b> contará lo que sabe de ti en tu próximo chat nuevo con él.') +
       fila(!fc, fc ? `Hay ${fc === 1 ? 'una cosa' : fc + ' cosas'} que Claude aún no sabe. Se ${fc === 1 ? 'la' : 'las'} digo en tu próximo chat nuevo con él.` : 'Claude está al día.') +
       fila(true, 'Gemini recibe todo en cada chat nuevo.');
   }
