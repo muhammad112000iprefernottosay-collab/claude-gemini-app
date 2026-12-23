@@ -45,6 +45,16 @@ def revisar(avisos, publicada, datos_ias):
     if d > 30: hacer.append(f'Panel de IAs: los datos son de hace {d:.0f} días')
     return hacer, saber
 
+def callada(avisos, publicada):
+    """La app manda un parte cada vez que se abre. Sin parte de la versión publicada no se sabe si funciona: puede que
+    no la haya abierto, o que la extensión no arranque (entonces tampoco puede avisar). Devuelve (días sin parte, frase)."""
+    est = next((i for i in avisos if i['title'] == ESTADO), None)
+    m = re.search(r'Último parte: \*\*(\S+) (\d+:\d+)Z?\*\* · app \*\*([\d.]+)', (est or {}).get('body') or '')
+    if not m: return 0, 'Sin fallos avisados, pero la app todavía no ha mandado ningún parte.'
+    d = dias(f'{m[1]}T{m[2]}:00Z')
+    if d <= 2 and ver(m[3]) >= ver(publicada): return d, ''
+    return d, f'Sin fallos avisados, pero la app no da señales desde el {m[1]}' + (f' y aún no ha arrancado con la {publicada}.' if ver(m[3]) < ver(publicada) else '.')
+
 def gh(*a, body=None):
     return subprocess.run(['gh', 'api', *a, *(['--input', '-'] if body else [])], input=json.dumps(body) if body else None, capture_output=True, text=True)
 
@@ -63,6 +73,11 @@ def prueba():
         return {'number': 8, 'state': 'open', 'title': ESTADO, 'updated_at': hoy, 'body': f'<!-- x -->\nÚltimo parte: **2026-12-23 05:46Z** · app **{v}**\n\n### claude · chat · {v} · 2026-12-23 05:46Z\n{l}\n{p}\n{m}\n{i}\n\n<details>'}
     buz = lambda t=hoy: {'number': 7, 'state': 'closed', 'title': BUZON, 'updated_at': hoy, 'body': '```json\n{"v": 1, "t": "' + t + '"}\n```'}
     av = lambda **k: {'number': 9, 'state': 'open', 'title': '[fallo] Claude 2.8.0: algo', 'updated_at': hoy, 'body': '', **k}
+    from datetime import timedelta
+    parte = lambda h, v: [{**est(), 'body': 'Último parte: **' + (datetime.now(timezone.utc) - timedelta(hours=h)).strftime('%Y-%m-%d %H:%MZ') + f'** · app **{v}**'}]
+    for nom, a, espera in [('da señales', parte(3, '2.8.0'), ''), ('callada tras actualizarse', parte(3, '2.7.0'), 'aún no ha arrancado con la 2.8.0'),
+        ('callada varios días', parte(60, '2.8.0'), 'no da señales desde'), ('nunca ha hablado', [], 'ningún parte')]:
+        q = callada(a, '2.8.0')[1]; bien = (q == '') if not espera else espera in q; mal += not bien; print('OK  ' if bien else 'FAIL', nom, '' if bien else q)
     for nom, avisos, d, espera in [
         ('todo bien', [est(), buz()], hoy[:10], None), ('aviso cerrado', [est(), buz(), av(state='closed')], hoy[:10], None),
         ('aviso abierto', [est(), buz(), av()], hoy[:10], '#9 [fallo]'), ('una pieza falla', [est(l='✓ ai · ✗ send (ninguna)'), buz()], hoy[:10], '✗ send'),
@@ -81,8 +96,11 @@ if __name__ == '__main__':
     r = gh(f'repos/{INFORMES}/issues?state=all&per_page=100&sort=updated')
     if r.returncode: print('HAY QUE MIRAR\nPor hacer:\n- No se han podido leer los informes: ' + (r.stderr or r.stdout).strip()[:300]); sys.exit(2)
     if '--apunta' in sys.argv: apuntar(sys.argv[sys.argv.index('--apunta') + 1], json.loads(r.stdout)); sys.exit(0)
-    hacer, saber = revisar(json.loads(r.stdout), json.loads(leer('version.json'))['version'], re.search(r"FECHA = '([\d-]+)'", leer('extension/ias.js'))[1])
+    publicada = json.loads(leer('version.json'))['version']; d, muda = callada(json.loads(r.stdout), publicada)
+    hacer, saber = revisar(json.loads(r.stdout), publicada, re.search(r"FECHA = '([\d-]+)'", leer('extension/ias.js'))[1])
+    # Solo se le dice al usuario una vez (el tercer día), no cada día
+    if muda and 2 < d <= 3: hacer.append('La app está callada. ' + muda + ' No hay nada que arreglar en el código: dile solo que, si al abrirla no ve los botones, lo cuente en su chat')
     print('HAY QUE MIRAR' if hacer else 'NADA QUE HACER')
     if hacer: print('Por hacer:\n- ' + '\n- '.join(hacer))
     if saber: print('Para saber:\n- ' + '\n- '.join(saber))
-    if '--tarea' in sys.argv: apuntar('Todo bien, nada que arreglar.' if not hacer else 'Ha encontrado algo y lo está mirando.', json.loads(r.stdout))
+    if '--tarea' in sys.argv: apuntar((muda or 'Todo bien, nada que arreglar.') if not hacer else 'Ha encontrado algo y lo está mirando.', json.loads(r.stdout))

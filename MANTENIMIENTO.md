@@ -48,6 +48,11 @@ propósito, no se comentan ni se borran.
 repositorio público (ni a commits, ni a issues, ni a archivos). Al repositorio público solo van
 selectores y cambios de código.
 
+Si la extensión no llega a arrancar, **no puede avisar de nada**: «sin avisos» y «sin parte de la versión publicada»
+no es lo mismo que «todo bien». La causa ya vista en las pruebas: falta la carpeta desde la que Chrome la tiene cargada
+(puede ser la de Descargas, no la de la app; la ruta está en `%LOCALAPPDATA%\ClaudeGemini\extension-cargada.txt`).
+Chrome la quita de la lista sin decir nada, pero al volver a poner la carpeta en el mismo sitio vuelve con todos sus datos.
+
 ## Pasos de cada revisión
 
 El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada que hacer y termine en el paso 2.
