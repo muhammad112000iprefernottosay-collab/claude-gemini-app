@@ -13,25 +13,29 @@ const MODELOS = (() => {
       .replace(/[¿¡]/g, '').replace(/\s+/g, ' ').trim()
       .replace(/[a-z]+/g, w => ABREV[w] || w);
   }
-  // Pedir que se haga, se piense o se investigue algo
-  const HACER = new RegExp('\\b(' + [
-    '(crea|haz|disena|programa|desarrolla|construye|implementa|escribe|redacta|prepara|genera|monta|planifica|organiza|mejora|optimiza|arregla|corrige|revisa|depura|investiga|analiza|compara|estudia|evalua|elabora|inventa|resuelve|completa|continua|sigue|anade|cambia|modifica|convierteme|ayuda|ensena)(me|lo|la|los|las|melo|mela|nos)?',
-    '(crear|hacer|disenar|programar|desarrollar|construir|implementar|escribir|redactar|preparar|generar|montar|planificar|organizar|mejorar|optimizar|arreglar|corregir|revisar|investigar|analizar|comparar|estudiar|evaluar|elaborar|inventar|aprender|emprender|resolver)(me|lo|la|los|las|melo|mela|nos)?',
-    '(quiero|quisiera|necesito|me gustaria|vamos a|podrias|puedes|hagamos|busco)',
-    'investigacion|a fondo|en profundidad|detallad[oa]s?|detalladamente|paso a paso|exhaustiv[oa]|con todo detalle|informe|ensayo|estrategia|plan de|ideas|lluvia de ideas|pros y contras|tutorial|guia',
-    '(create|build|make|write|design|develop|implement|research|analy[sz]e|compare|plan|improve|fix|refactor|debug|draft|help me|i want|i need|can you|could you|step by step|in depth|detailed)'
-  ].join('|') + ')\\b');
-  // Verbos de trabajo claros: si aparecen, es «grande» y no solo «duda»
-  const GRANDE = new RegExp('\\b(' + [
-    '(crea|haz|disena|programa|desarrolla|construye|implementa|escribe|redacta|monta|planifica|investiga|analiza|estudia|elabora|inventa|optimiza)(me|lo|la|los|las|melo|mela|nos)?\\b(?! caso)',
-    '(crear|hacer|disenar|programar|desarrollar|construir|implementar|escribir|redactar|montar|planificar|investigar|analizar|estudiar|elaborar|inventar|optimizar)(me|lo|la|los|las|melo|mela|nos)?',
-    'investigacion|a fondo|en profundidad|exhaustiv[oa]|estrategia|ensayo|lluvia de ideas',
-    '(create|build|make|write|design|develop|implement|research|analy[sz]e|refactor)'
-  ].join('|') + ')\\b');
+  // Los tipos, de menos a más: puntual, sencilla, normal, trabajo, delicado, grande.
+  const FIN = '(me|lo|la|los|las|melo|mela|nos)?';
+  const CREAR = '(crea|haz|disena|programa|desarrolla|construye|implementa|escribe|redacta|monta|genera|prepara|elabora|inventa|planifica|organiza|crear|hacer|disenar|programar|desarrollar|construir|implementar|escribir|redactar|montar|generar|preparar|elaborar|inventar|planificar|organizar)' + FIN + '|create|build|make|write|design|develop|implement';
+  // Cosas que, si se piden, son un proyecto entero
+  const OBRA = '(videojuegos?|juegos?|minijuego|app|apps|aplicacion|aplicaciones|web|webs|pagina|paginas|sitio|tienda|plataforma|programa|software|extension|bot|bots|sistema|base de datos|api|servidor|novela|libro|tesis|tfg|tfm|curso|plan de negocio|negocio|empresa|startup|game|website|landing|platform|novel|book|chatbot|simulador|clon|editor|motor)';
+  // Cosas cortas: aunque se diga «haz», no hace falta el modelo grande
+  const CORTO = '(resumen|resumir|correo|email|mail|mensaje|frase|frases|titulo|titulos|lista|chiste|chistes|poema|rima|tweet|tuit|post|descripcion|nombre|nombres|tabla|esquema|caso|gracia|receta|felicitacion|parrafo|biografia|bio|pie de foto|caption|summary|list|joke|title|message|paragraph|pregunta|preguntas|ejemplo|ejemplos|foto|cuenta|favor|horario)';
+  const ENTRE = '(\\s+[\\w]+){0,';
+  const RE_CREAR = new RegExp('\\b(' + CREAR + ')\\b');
+  const RE_OBRA = new RegExp('\\b((' + CREAR + ')' + ENTRE + '4}|(quiero|quisiera|necesito|me gustaria)(\\s+(tener|un|una|mi|otro|otra|nuevo|nueva)){1,3}|i want an?|i need an?)\\s+' + OBRA + '\\b');
+  const RE_CORTO = new RegExp('\\b(' + CREAR + ')' + ENTRE + '2}\\s+' + CORTO + '\\b');
+  const COMO = /^(y )?(como|how)( (se|puedo|podria|to|do i|can i|debo|hay que))? (hacer|hace|hacen|hago|preparar|prepara|escribir|escribe|make|write|organizar|organizo)\b/;
+  const INVESTIGAR = /\b(investiga(r|cion|me|lo|la)?|a fondo|en profundidad|exhaustiv[oa]s?|con todo detalle|lo mas (completo|detallado) posible|research|in depth|deep dive)\b/;
+  // Pensar o trabajar de verdad, sin llegar a proyecto
+  const PENSAR = /\b(analiza|analizar|analisis|compara|comparar|comparativa|evalua|evaluar|estudia|optimiza|optimizar|estrategia|ensayo|informe|presentacion|refactoriza|refactor|depura|debug|demuestra|razona|analy[sz]e|compare)(me|lo|la|los|las)?\b/;
+  const TECNICO = /\b(codigo|funcion|script|bug|bugs|error|errores|fallo|fallos|excepcion|compila|compilar|consulta sql|sql|regex|python|javascript|java|html|css|php|stack trace|code|function)\b/;
+  const ARREGLAR = /\b(arregla|arreglar|corrige|corregir|revisa|revisar|soluciona|solucionar|repara|mejora|mejorar|cambia|cambiar|anade|anadir|modifica|modificar|quita|quitar|pon|poner|implementa|implementar|termina|terminar|completa|fix|improve|change|add|remove|falla|no funciona|no va|sigue sin|sigue igual)(me|lo|la|los|las|melo|mela)?\b/;
+  const SEGUIR_YA = /^((ok|vale|si|perfecto|genial|bien|venga|bueno|yes)[\s,.!]*)*(sigue|continua|adelante|hazlo|hazla|dale|venga|procede|empieza|a por ello|go ahead|continue|go on|do it|proceed)([\s,.!]*(ya|con eso|asi|por favor|porfa|bro|tio))*[\s.!]*$/;
   // Temas en los que equivocarse sale caro: nunca se baja el modelo
-  const DELICADO = /\b(dosis|medicament|medicina|pastilla|ibuprofeno|paracetamol|antibiotic|vacuna|sintoma|enferm|embaraz|dolor|duele|fiebre|alergi|hospital|medico|suicid|autolesi|droga|alcohol|ansiedad|depresi|denuncia|multa|abogad|legal|ley|juicio|contrato|despido|impuesto|hacienda|renta|irpf|iva|autonomo|invertir|inversion|hipoteca|prestamo|deuda|acciones|cripto|bitcoin|contrasena|dose|medication|symptom|pregnan|lawyer|lawsuit|tax|invest|mortgage)/;
+  const DELICADO = /\b(dosis|medicament\w*|medicinas?|pastillas?|ibuprofeno|paracetamol|antibiotic\w*|vacunas?|vacunar\w*|sintomas?|enferm\w*|embaraz\w*|dolor(es)?|duelen?|fiebre|alergi\w*|hospital|medicos?|suicid\w*|autolesi\w*|drogas?|alcohol|ansiedad|depresi\w*|denuncias?|denunciar\w*|multas?|abogad\w*|legal(es|mente)?|ley|leyes|juicios?|contratos?|despidos?|despedid[oa]|impuestos?|hacienda|la renta|irpf|iva|autonomos?|invertir|inversion(es)?|hipotecas?|prestamos?|deudas?|mis acciones|criptomonedas?|cripto|bitcoins?|contrasenas?|dose|medications?|symptoms?|pregnan\w*|lawyers?|lawsuit|tax(es)?|invest|investing|mortgage)\b/;
   // Depende de ti, del contexto o de una opinión
   const PERSONAL = /\b(mi|mis|me|yo|nuestro|nuestra|este|esta|esto|estos|estas|ese|esa|eso|esos|esas|aquel|aquello|anterior|adjunt[oa]|deberia|deberiamos|recomiend\w*|recomendacion\w*|conviene|crees|opinas|opinion|piensas|mejor opcion|vale la pena|merece la pena|should|recommend|my|this|that|these|those|opinion)\b/;
+  const PEDIR = /\b(ayuda(me)?|ensena(me)?|quiero|quisiera|necesito|me gustaria|podrias|puedes|ideas|plan de|paso a paso|tutorial|guia|detallad[oa]s?|pros y contras|resume(me)?|help me|i want|i need|step by step)\b/;
   const SALUDO = /^((hola|buenas|buenos dias|oye|hey|ey|bro|tio|vale|ok|a ver|por favor|porfa|una pregunta|una duda|pregunta rapida|dime|di|sabes|sabrias decirme|me dices|podrias decirme|puedes decirme|recuerdame|hi|hello|tell me|do you know)[\s,:.!]+)+/;
   const DATO = new RegExp('^(' + [
     '(y )?(cual|quien|cuando|donde)\\b', '(en|de|a|desde|hasta|por) (que|cual|cuantos|quien) ', 'cuant[oa]s? ',
@@ -42,34 +46,60 @@ const MODELOS = (() => {
   ].join('|') + ')');
   const SENCILLA = new RegExp('^(' + [
     'que (es|son|era|fue|eran|quiere decir)\\b', 'explica(me)?( en (una|dos|pocas) (frase|frases|palabras|lineas))?( brevemente)? que (es|son|significa)', 'define ', 'definicion de',
-    '(cual es la |que )?diferencias?( hay)? entre ', 'traduce(me)?\\b', 'por ?que ', 'convierte \\d', 'como funciona ', 'what does ', 'translate ', 'define ', 'why '
+    '(cual es la |que )?diferencias?( hay)? entre ', 'traduce(me)?\\b', 'por ?que ', 'convierte \\d', 'como funciona ', 'what does ', 'translate ', 'why '
   ].join('|') + ')');
-  const CUENTA = /\d\s*([+\-*/x×÷^%]|por|entre|mas|menos)\s*\d|\b(raiz|porcentaje|logaritmo|derivada|integral|ecuacion)\b|\d\s*%/;
+  const CUENTA = /\d\s*([+\-*/x×÷^%]|por|entre|mas|menos)\s*\d|\b(raiz|porcentaje|logaritmo)\b|\d\s*%/;
   const SEGUIR = /^(y |e |ok|vale|gracias|perfecto|genial|si\b|no\b|seguro|en serio|ah|aja|bien|entiendo|thanks|and )/;
+  const PESADOS = ['trabajo', 'delicado', 'grande'];
 
-  // enPuntual: el chat ya empezó como pregunta rápida
-  function clasificar(texto, { enPuntual = false } = {}) {
+  // chat: de qué va la conversación. { ultimo: tipo del mensaje anterior, pesado: el más exigente de los últimos }
+  function clasificar(texto, { ultimo = '', pesado = '' } = {}) {
     const crudo = String(texto || '').trim();
     const t = normal(crudo);
     if (!t) return '';
-    if (/^(hola|buenas|hey|ey|gracias|ok|vale|perfecto|genial|hi|hello|thanks|que tal|buenos dias|buenas (tardes|noches))[\s!.?]*$/.test(t)) return enPuntual ? 'sigue' : 'puntual';
+    if (/^(hola|buenas|hey|ey|gracias|muchas gracias|ok|vale|perfecto|genial|hi|hello|thanks|que tal|buenos dias|buenas (tardes|noches))[\s!.?]*$/.test(t)) return 'puntual';
+    // «sigue», «hazlo»: es dar luz verde a lo que se estaba haciendo
+    if (SEGUIR_YA.test(t)) return pesado || 'normal';
     const palabras = t.split(' ').length;
-    let n = t.replace(SALUDO, '').trim();
+    const n = t.replace(SALUDO, '').trim() || t;
     const dato = DATO.test(n), facil = SENCILLA.test(n);
     // «quién creó…», «cuándo se empezó a construir…»: preguntan un dato aunque salga un verbo de hacer
-    const preguntaDato = dato && /^(y )?(quien|cuando|donde|en que|who|when|where)\b/.test(n) && palabras <= 16 && !/\b(y|and)\b.{0,20}\b(haz|crea|escribe|investiga|analiza|disena|programa|explica)\w*/.test(n);
-    if (!preguntaDato && GRANDE.test(n)) return 'grande';
-    if (/```/.test(crudo) || crudo.length > 1200) return 'grande';
-    if (DELICADO.test(n)) return 'delicado';
-    if (/https?:\/\//.test(crudo) || crudo.length > 260 || crudo.split('\n').filter(l => l.trim()).length > 2) return 'normal';
-    if (!preguntaDato && HACER.test(n)) return 'normal';
-    if (enPuntual && palabras <= 10 && SEGUIR.test(t) && !/\b(mi|me|yo|conviene|deberia|recomiend\w*|opinas|crees)\b/.test(n)) return 'sigue';
-    if (palabras > 24 || (n.match(/\?/g) || []).length > 1) return 'normal';
-    if (!/^(traduce|translate)/.test(n) && PERSONAL.test(n.replace(/^(y )?donde esta\b/, 'donde'))) return 'normal';
+    const pideMas = new RegExp('\\b(y|and)\\b.{0,20}\\b(' + CREAR + '|investiga|analiza|explica)').test(n);
+    const preguntaDato = dato && /^(y )?(quien|cuando|donde|en que|who|when|where)\b/.test(n) && palabras <= 16 && !pideMas;
+    if (!preguntaDato) {
+      if (INVESTIGAR.test(n)) return 'grande';
+      if (RE_OBRA.test(n) && !RE_CORTO.test(n) && !/\b(haz|hacer|make) que\b/.test(n)) return 'grande';
+    }
+    if (DELICADO.test(n) && !(preguntaDato && !PERSONAL.test(n))) return 'delicado';
+    if (/```/.test(crudo) || crudo.length > 1200) return 'trabajo';
+    if (!preguntaDato) {
+      if (RE_CORTO.test(n) && !TECNICO.test(n)) return 'normal';
+      if (PENSAR.test(n)) return 'trabajo';
+      if (ARREGLAR.test(n)) return TECNICO.test(n) || PESADOS.includes(pesado) ? 'trabajo' : 'normal';
+      if (COMO.test(n)) return 'normal';
+      if (RE_CREAR.test(n)) return 'trabajo';
+      if (TECNICO.test(n) && PERSONAL.test(n)) return 'trabajo';
+    }
+    if (/https?:\/\//.test(crudo) || crudo.length > 260 || crudo.split('\n').filter(l => l.trim()).length > 2) return pesado || 'normal';
+    if (!preguntaDato && PEDIR.test(n)) return 'normal';
+    // «¿y la de Italia?»: sigue siendo una pregunta rápida
+    if (ultimo === 'puntual' && palabras <= 10 && SEGUIR.test(t) && !/\b(mi|me|yo|conviene|deberia|recomiend\w*|opinas|crees)\b/.test(n)) return 'puntual';
+    if (palabras > 24 || (n.match(/\?/g) || []).length > 1) return pesado || 'normal';
+    if (!/^(traduce|translate)/.test(n) && PERSONAL.test(n.replace(/^(y )?donde esta\b/, 'donde'))) return pesado === 'delicado' ? 'delicado' : 'normal';
     if (CUENTA.test(n) && palabras <= 14) return 'sencilla';
     if (facil && palabras <= 18) return 'sencilla';
     if (dato && palabras <= 18) return /\b(mejor|mejores|peor|peores|best|worst)\b/.test(n) && !/\b(1[89]|20)\d\d\b/.test(n) ? 'normal' : 'puntual';
     return 'normal';
+  }
+  // De qué va el chat, a partir de tus últimos mensajes
+  function contexto(textos) {
+    const c = { ultimo: '', pesado: '' };
+    for (const x of textos) {
+      const k = clasificar(x, c); if (!k) continue;
+      c.ultimo = k;
+      if (PESADOS.indexOf(k) > PESADOS.indexOf(c.pesado)) c.pesado = k;
+    }
+    return c;
   }
 
   /* ---------- Leer el modelo puesto ---------- */
@@ -241,5 +271,5 @@ const MODELOS = (() => {
   }
   // Abre el menú normal de Claude, a la vista
   const abrirNormal = () => { previos = new Set(); return abrir(); };
-  return { clasificar, normal, leer, poner, mirar, abrirNormal, modeloDe, clave, texto, FAM, NIVEL, num, NIVEL_NOMBRE, get ocupado() { return ocupado; }, get foto() { return foto; }, get visto() { return visto; } };
+  return { clasificar, contexto, normal, leer, poner, mirar, abrirNormal, modeloDe, clave, texto, FAM, NIVEL, num, NIVEL_NOMBRE, get ocupado() { return ocupado; }, get foto() { return foto; }, get visto() { return visto; } };
 })();

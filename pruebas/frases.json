@@ -21,7 +21,11 @@
   "de que pais es shakira",
   "hola",
   "en q año se fundo monster",
-  "cuanto dinero tiene elon musk"
+  "cuanto dinero tiene elon musk",
+  "quien invento la vacuna de la polio",
+  "en que año salio la leyenda de zelda",
+  "quien es ivan ferreiro",
+  "cuando invento edison la bombilla"
  ],
  "sencilla": [
   "que es un agujero negro",
@@ -34,49 +38,13 @@
   "15% de 340",
   "como funciona un motor electrico"
  ],
- "grande": [
-  "quiero crear un videojuego",
-  "creame un videojuego de plataformas",
-  "hazme una web para mi negocio",
-  "investiga la historia de los goty y como han cambiado",
-  "hazme una investigacion sobre el cambio climatico",
-  "dime la capital de francia y hazme una presentacion sobre ella",
-  "escribe un ensayo sobre la guerra civil",
-  "programa un bot de discord",
-  "analiza las ventas de nintendo en los ultimos 10 años",
-  "build me a landing page",
-  "necesito diseñar un logo",
-  "como puedo crear un videojuego",
-  "vale ahora implementa lo del selector",
-  "quien creo minecraft y haz un juego parecido"
- ],
- "sigue|puntual|sencilla@p": [
-  "y la de italia?",
-  "vale gracias",
-  "y en 2006?",
-  "seguro?",
-  "cual es la capital de italia"
- ],
- "grande@p": [
-  "vale ahora hazme un videojuego sobre eso",
-  "y escribeme un informe sobre francia"
- ],
- "delicado": [
-  "cuantas pastillas de ibuprofeno puedo tomar",
-  "que es la depresion",
-  "cual es la dosis maxima de paracetamol",
-  "cuando deberia vender mis acciones",
-  "que multa ponen por aparcar mal"
- ],
  "normal": [
   "cual es el mejor movil",
   "que movil me recomiendas",
-  "arregla este codigo",
   "mejora este texto",
   "que harias tu en mi lugar",
   "cuanto deberia pedir de sueldo",
   "ideas para un regalo",
-  "cual es el error de esto",
   "me ha dejado mi novia",
   "sigue",
   "resume este articulo https://example.com/x",
@@ -84,9 +52,85 @@
   "necesito ayuda",
   "dame un plan de entrenamiento",
   "que opinas de la ia",
-  "cual es mi memoria guardada"
+  "cual es mi memoria guardada",
+  "hazme un resumen de la segunda guerra mundial",
+  "como hacer un huevo frito",
+  "como se hace una tortilla",
+  "escribeme un correo para mi profe",
+  "hazme un resumen del juego de zelda",
+  "creame una lista de la compra",
+  "haz un chiste",
+  "escribe un mensaje para mi madre",
+  "dame ideas para cenar",
+  "como hago un nudo de corbata"
  ],
- "normal@p": [
+ "trabajo": [
+  "arregla este codigo",
+  "cual es el error de esto",
+  "dime la capital de francia y hazme una presentacion sobre ella",
+  "escribe un ensayo sobre la guerra civil",
+  "analiza las ventas de nintendo en los ultimos 10 años",
+  "necesito diseñar un logo",
+  "compara el iphone con el samsung",
+  "hazme una funcion en python que ordene una lista",
+  "este script me da un error"
+ ],
+ "grande": [
+  "quiero crear un videojuego",
+  "creame un videojuego de plataformas",
+  "hazme una web para mi negocio",
+  "investiga la historia de los goty y como han cambiado",
+  "hazme una investigacion sobre el cambio climatico",
+  "programa un bot de discord",
+  "build me a landing page",
+  "como puedo crear un videojuego",
+  "quien creo minecraft y haz un juego parecido",
+  "investiga la historia de monster",
+  "quiero una app para mi gimnasio",
+  "quiero hacer una pagina web",
+  "escribe una novela de terror"
+ ],
+ "delicado": [
+  "cuantas pastillas de ibuprofeno puedo tomar",
+  "que es la depresion",
+  "cual es la dosis maxima de paracetamol",
+  "cuando deberia vender mis acciones",
+  "que multa ponen por aparcar mal",
+  "me duele la cabeza que hago",
+  "puedo tomar alcohol con antibioticos"
+ ],
+ "puntual@quien creo minecraft": [
+  "y la de italia?",
+  "vale gracias",
+  "y en 2006?",
+  "cual es la capital de italia"
+ ],
+ "normal@quien creo minecraft": [
   "y a mi cual me conviene mas"
+ ],
+ "grande@quien creo minecraft": [
+  "vale ahora hazme un videojuego sobre eso"
+ ],
+ "trabajo@quien creo minecraft": [
+  "y escribeme un informe sobre francia"
+ ],
+ "grande@creame un videojuego de plataformas": [
+  "sigue",
+  "vale hazlo",
+  "dale",
+  "ok continua"
+ ],
+ "trabajo@creame un videojuego de plataformas": [
+  "arregla eso",
+  "ponle mas enemigos y cambia el fondo",
+  "no funciona",
+  "vale ahora implementa lo del selector"
+ ],
+ "puntual@creame un videojuego de plataformas": [
+  "dime la capital de francia",
+  "gracias"
+ ],
+ "delicado@cuantas pastillas de ibuprofeno puedo tomar": [
+  "y si peso 60 kilos es lo mismo para mi?"
  ]
 }

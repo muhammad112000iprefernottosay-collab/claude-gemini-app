@@ -72,6 +72,7 @@
     .mini i{width:7px;height:7px;border-radius:50%;display:block}
     .chip{position:fixed;top:48px;left:50%;transform:translateX(-50%);background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--ot);border-radius:12px;box-shadow:0 6px 20px #0000002a;padding:7px 8px 7px 12px;font-size:13px;display:flex;align-items:center;gap:8px;max-width:min(560px,94vw)}
     .chip button{border:0;background:none;color:var(--mut);font-size:15px;padding:0 4px}
+    .chip #chipb{background:var(--ink);color:var(--bg);border-radius:8px;padding:5px 11px;font:600 13px system-ui,sans-serif;cursor:pointer}
     .panel{position:fixed;top:0;right:0;width:min(390px,100vw);height:100vh;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 40px #00000030;display:flex;flex-direction:column}
     .ph{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 8px}
     .ph b{font-size:16px}.ph small{color:var(--mut);font-weight:400;margin-left:6px;font-size:12px}
@@ -145,7 +146,7 @@
       <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
     </div>
     <button class="mini" id="mini" hidden title="Mostrar la barra" aria-label="Mostrar la barra"><i style="background:var(--c)"></i><i style="background:var(--g)"></i></button>
-    <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
+    <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipb" hidden></button><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
     <div class="panel" id="panel" hidden role="dialog" aria-label="Claude + Gemini">
       <div class="ph"><b>Claude + Gemini<small>v${VER}</small></b><button class="x" id="close" aria-label="Cerrar">×</button></div>
       <div class="tabs" id="tabs">
@@ -257,76 +258,82 @@
       return true;
     } finally { setTimeout(() => { sending = false; }, 400); }
   }
-  /* ---------- Las fichas de los archivos que adjunta la app: no se ven ---------- */
-  const PROPIO = /puente-(contexto|desde-(claude|gemini))/;
-  const NO_FICHA = '[contenteditable="true"], textarea, [data-testid="user-message"], .font-claude-response, .font-claude-message, nav, aside, header';
-  const LIMITE = NO_FICHA + ', input[type="file"], [data-testid="model-selector-dropdown"]';
-  // Cada ficha de la página cuyo nombre es de un archivo de la app: { ficha, nombre, enCaja }
-  function fichas() {
-    const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let n;
-    while ((n = w.nextNode())) {
-      const m = n.nodeValue.match(PROPIO), base = n.parentElement;
-      if (!m || !base || host.contains(base) || base.closest(NO_FICHA + ', script, style')) continue;
-      // Se sube hasta coger la ficha entera (nombre, líneas, «TXT», botón de quitar) y nada más
-      let el = base;
-      while (el.parentElement && el.parentElement !== document.body) {
-        const p = el.parentElement, t = p.textContent.replace(/\s+/g, ' ').trim();
-        if (p.querySelector(LIMITE) || t.length > 60 || t.split('puente-').length > 2) break;
-        const completa = /TXT|líneas|lines/i.test(el.textContent);
-        const sobra = [...p.children].some(h => h !== el && (h.matches('img') || h.querySelector('img') || (completa && h.textContent.trim())));
-        if (sobra) break;
-        el = p;
-      }
-      let q = el, enCaja = false;
-      for (let k = 0; k < 10 && q && q !== document.body; k++, q = q.parentElement) if (q.querySelector('[contenteditable="true"], textarea')) { enCaja = !q.querySelector('[data-testid="user-message"]'); break; }
-      if (!out.some(f => f.ficha === el)) out.push({ ficha: el, nombre: m[0], enCaja });
-    }
-    return out;
+  /* ---------- Archivos en Claude ---------- */
+  // Hasta la 2.5 la app adjuntaba «puente-contexto» en cada chat nuevo. Ya no se adjunta nada, pero
+  // Claude guarda los borradores con sus archivos: aquí se quitan los que quedaron.
+  const VIEJO = /puente-(contexto|desde-(claude|gemini))/;
+  const pegado = t => String(t || '').replace(/[\u200b\u200c\u200d\u2060\u00ad\ufeff]/g, '');
+  const NO_FICHA = '[contenteditable="true"], textarea, [data-testid="user-message"], [data-testid*="assistant-message"], .font-claude-response, .font-claude-message, nav, aside, script, style';
+  const LIMITE = '[contenteditable="true"], textarea, input[type="file"], [data-testid="user-message"], [data-testid*="assistant-message"], [data-testid="model-selector-dropdown"]';
+  const ETIQ = el => ['aria-label', 'title', 'alt'].map(a => el.getAttribute(a) || '').join(' ');
+  // Se mira el elemento entero y no cada trozo de texto: Claude puede partir el nombre en varios trozos
+  function fichasViejas() {
+    if (!VIEJO.test(pegado(document.body.textContent)) && !document.querySelector('[aria-label*="puente-"], [title*="puente-"], [alt*="puente-"]')) return [];
+    const tiene = el => VIEJO.test(pegado(el.textContent)) || VIEJO.test(ETIQ(el));
+    const out = new Set();
+    const baja = el => {
+      if (el === host || el.matches(NO_FICHA)) return;
+      const hijos = [...el.children].filter(h => tiene(h) || h.querySelector('[aria-label*="puente-"], [title*="puente-"], [alt*="puente-"]'));
+      if (hijos.length) return hijos.forEach(baja);
+      if (tiene(el)) out.add(ficha(el));
+    };
+    baja(document.body);
+    return [...out];
   }
-  // Las esconde. Si en la caja hay dos iguales (un borrador que Claude recuperó, por ejemplo), quita las de más.
-  const quitadas = new WeakSet();
-  function esconderFichas() {
-    if (SITE !== 'claude') return;
-    const vistas = new Set();
-    for (const f of fichas()) {
-      if (!f.ficha.hasAttribute('data-puente-oculto')) f.ficha.setAttribute('data-puente-oculto', '');
-      if (!f.enCaja) continue;
-      if (!vistas.has(f.nombre)) { vistas.add(f.nombre); continue; }
-      const x = [...f.ficha.querySelectorAll('button')].find(b => /remove|quitar|eliminar|borrar|delete|close|cerrar/i.test((b.getAttribute('aria-label') || '') + ' ' + (b.getAttribute('data-testid') || '') + ' ' + (b.title || '')));
-      if (x && !quitadas.has(x)) { quitadas.add(x); x.click(); }
+  // De la etiqueta con el nombre se sube hasta la ficha entera, sin llevarse otros archivos ni la caja
+  function ficha(el) {
+    const n = x => (pegado(x.textContent).match(/puente-(contexto|desde-(claude|gemini))/g) || []).length;
+    while (el.parentElement && el.parentElement !== document.body) {
+      const p = el.parentElement;
+      if (p.querySelector(LIMITE) || n(p) > 1 || pegado(p.textContent).replace(/\s+/g, ' ').trim().length > 70) break;
+      const completa = /TXT|líneas|lines/i.test(el.textContent);
+      if ([...p.children].some(h => h !== el && (h.matches('img') || h.querySelector('img') || (completa && h.textContent.trim())))) break;
+      el = p;
     }
+    return el;
   }
-  const enCaja = stem => fichas().filter(f => f.enCaja && f.nombre === stem).length;
+  const enCaja = el => { for (let k = 0, q = el; k < 14 && q && q !== document.body; k++, q = q.parentElement) if (q.querySelector('[contenteditable="true"], textarea')) return !q.querySelector('[data-testid="user-message"]'); return false; };
+  const intentos = new WeakMap();
+  let limpiaT = 0, limpiaAviso = false;
+  function limpiarFichas() { if (SITE === 'claude' && !limpiaT) limpiaT = setTimeout(() => { limpiaT = 0; limpiarYa(); }, 150); }
+  function limpiarYa() {
+    const l = fichasViejas(); if (!l.length) return;
+    for (const f of l) {
+      f.setAttribute('data-puente-oculto', '');
+      if (!enCaja(f) || (intentos.get(f) || 0) >= 3) continue;
+      intentos.set(f, (intentos.get(f) || 0) + 1);
+      const bs = [...f.querySelectorAll('button, [role="button"]')];
+      const x = bs.find(b => /remove|quitar|eliminar|borrar|delete|descartar|discard|close|cerrar/i.test(ETIQ(b) + ' ' + (b.getAttribute('data-testid') || ''))) || (bs.length > 1 && bs.find(b => !b.textContent.trim()));
+      if (x) x.click();
+    }
+    // Si a pesar de todo se sigue viendo alguna, se manda un informe con la página de verdad
+    setTimeout(() => {
+      const mal = fichasViejas().some(f => visible(f));
+      if (mal && !limpiaAviso) { limpiaAviso = true; funcCheck('fichas', false); }
+      else if (fichasViejas().some(enCaja)) limpiarFichas();
+    }, 1200);
+  }
 
-  // Adjunta un texto como archivo en Claude (como si lo arrastraras). No envía nada.
+  // Adjunta un texto como archivo en Claude (como si lo arrastraras). Solo se usa para traer una
+  // conversación de Gemini. Se hace UNA vez: si no se ve claro que ha entrado, no se repite.
   async function attachFile(text, name) {
     const file = new File([text], name, { type: 'text/plain' });
-    const stem = name.replace(/\.txt$/, '');
-    const base = enCaja(stem);
-    const seen = () => { const si = enCaja(stem) > base; if (si) esconderFichas(); return si; };
-    const ed = findComposer();
+    const stem = name.replace(/\.txt$/, ''), ed = findComposer();
+    let zona = ed; for (let k = 0; k < 8 && zona && zona.parentElement && !(zona.matches('form, fieldset')); k++) zona = zona.parentElement;
+    const huella = () => (pegado(document.body.textContent).split(stem).length - 1) + (zona && zona.isConnected ? zona.querySelectorAll('button, img, [role="button"]').length : 0);
+    const base = huella(), seen = () => huella() > base;
     const inputs = PIEZAS.all('fileInput');
-    let inp = null;
+    let inp = null, puesto = false;
     if (ed) { let p = ed.parentElement; for (let k = 0; k < 8 && p && !inp; k++, p = p.parentElement) inp = p.querySelector('input[type="file"]'); }
     inp = inp || inputs[0];
+    const dt = new DataTransfer(); dt.items.add(file);
     if (inp) {
-      try {
-        const dt = new DataTransfer(); dt.items.add(file);
-        inp.files = dt.files;
-        inp.dispatchEvent(new Event('input', { bubbles: true }));
-        inp.dispatchEvent(new Event('change', { bubbles: true }));
-      } catch (e) {}
-      for (let i = 0; i < 60; i++) { if (seen()) return true; await sleep(250); }
+      try { inp.files = dt.files; puesto = true; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
     }
-    if (ed) {
-      try {
-        const dt = new DataTransfer(); dt.items.add(file);
-        caretEnd(ed);
-        ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
-      } catch (e) {}
-      for (let i = 0; i < 12; i++) { if (seen()) return true; await sleep(250); }
+    if (!puesto && ed) {
+      try { caretEnd(ed); ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); } catch (e) {}
     }
+    for (let i = 0; i < 48; i++) { if (seen()) return true; await sleep(250); }
     return false;
   }
 
@@ -378,7 +385,7 @@
       } else {
         const el = SITE === 'gemini' ? (n.querySelector('message-content') || n) : n;
         t = (el.innerText || '').replace(/\u200b/g, '').replace(/^(Gemini said|Gemini ha dicho|Claude said)\s*:?\s*\n+/i, '').trim();
-        t = t.replace(/^\s*\**\s*Recordar\s*\**\s*:.*$/gim, '').trim();
+        t = t.replace(/^\s*(?:[-•*·]\s*|\d+[.)]\s*)?\**\s*[«"]?Recordar[»"]?\s*\**\s*:.*$/gim, '').trim();
       }
       if (t) turns.push({ role: isUser ? 'user' : 'ai', text: t.slice(0, 20000) });
     }
@@ -462,9 +469,13 @@
   /* =================== Recibir lo que viene de la otra IA =================== */
   let prepend = null; // contexto que irá delante de tu próximo mensaje en Gemini
   let awaitLink = null; // { chatId, until }: enlazar el chat cuando la página tenga dirección propia
-  function showChip(text) { $('chipt').textContent = text; $('chip').hidden = false; }
+  let chipCerrar = null;
+  function showChip(text, boton, hacer, cerrar) {
+    $('chipt').textContent = text; $('chip').hidden = false; chipCerrar = cerrar || null;
+    $('chipb').hidden = !boton; $('chipb').textContent = boton || ''; $('chipb').onclick = () => { hideChip(); hacer(); };
+  }
   function hideChip() { $('chip').hidden = true; }
-  $('chipx').onclick = () => { prepend = null; hideChip(); };
+  $('chipx').onclick = () => { if (chipCerrar) chipCerrar(); else prepend = null; hideChip(); };
   function copyBanner(text, from) {
     const b = $('banner');
     b.innerHTML = `<b>He traído la conversación de ${esc(NAME[from])}, pero no he podido ponerla sola.</b><span>Pulsa «Copiar» y pégala en la caja de escribir con Ctrl+V.</span><div class="bb"><button class="pri" id="bcopy">Copiar</button><button class="sec" id="bclose">Cerrar</button></div>`;
@@ -529,7 +540,7 @@
       if (pd.question) await insertText(ed, pd.question, true);
       await setAwaitLink(pd.chatId);
     } else {
-      const ok = await attachFile(pd.text, `puente-desde-${pd.from}.txt`);
+      const ok = await attachFile(pd.text, `Conversacion con ${NAME[pd.from]}.txt`);
       funcCheck('adjuntar', ok);
       if (!ok) await insertText(ed, pd.text + '\n\n');
       if (pd.question) await insertText(ed, pd.question);
@@ -586,11 +597,14 @@
   /* =================== Modelo y esfuerzo en Claude: recomendación y selector rápido =================== */
   // La recomendación solo se enseña. El modelo cambia únicamente cuando el usuario pulsa una casilla
   // del selector o la propia recomendación. Aquí no se toca nunca el Enter ni el botón de enviar.
-  const META = { puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'medio' }, normal: { fam: 'sonnet', niv: 'medio' }, delicado: { fam: 'opus', niv: 'alto' }, grande: { fam: 'opus', niv: 'extra' } };
+  const META = {
+    puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'bajo' }, normal: { fam: 'sonnet', niv: 'medio' },
+    trabajo: { fam: 'opus', niv: 'medio' }, delicado: { fam: 'opus', niv: 'alto' }, grande: { fam: 'opus', niv: 'extra' }
+  };
   const DE_SERIE = ['Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Haiku 5.5'];
   const mayus = t => t[0].toUpperCase() + t.slice(1);
   let menuVisto = { modelos: [], niveles: {}, t: 0 };
-  const md = { adjunto: false, ultimo: '', ruta: '' };
+  const md = { adjunto: false };
   async function menuCargar() { try { const { menuModelos } = await chrome.storage.local.get('menuModelos'); if (menuModelos) menuVisto = { ...menuVisto, ...menuModelos }; } catch (e) {} }
   function menuApuntar(cambio) {
     const v = MODELOS.visto;
@@ -610,11 +624,10 @@
     if (SITE !== 'claude' || !D || !D.cfg.recomendar) return null;
     const txt = composerText(findComposer()); if (!txt || txt.startsWith('/')) return null;
     const a = MODELOS.leer(); if (!a) return null;
-    // Al enviar el primer mensaje la dirección pasa de «nuevo» a «chat»: sigue siendo la misma conversación
-    if (md.ruta !== path()) { if (!(md.nuevo && convPath() && Date.now() - md.t < 60000)) md.ultimo = ''; md.ruta = path(); md.nuevo = false; }
-    let tipo = MODELOS.clasificar(txt, { enPuntual: md.ultimo === 'puntual' });
+    // De qué va el chat: se mira en tus últimos mensajes de la página
+    const chat = MODELOS.contexto(PIEZAS.all('user').slice(-5).map(x => (x.textContent || '').slice(0, 3000)));
+    let tipo = MODELOS.clasificar(txt, chat);
     if (!tipo) return null;
-    if (tipo === 'sigue') tipo = 'puntual';
     if (md.adjunto && (tipo === 'puntual' || tipo === 'sencilla')) tipo = 'normal';
     const q = META[tipo], m = a.fam === q.fam ? a : nuevoDe(q.fam); if (!m) return null;
     return { tipo, fam: q.fam, ver: m.ver, niv: q.niv, nombre: m.nombre, puesto: a.fam === q.fam && a.niv === q.niv };
@@ -718,8 +731,8 @@
       if ((MODELOS.ocupado || poniendo) && e.isTrusted) { e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (/^(Enter| |ArrowDown|ArrowUp)$/.test(e.key) && enBoton(e)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) abrirSel(); }
     }, true);
-    // Archivos del usuario (no los que adjunta la propia app, que empiezan por «puente-»)
-    const conArchivos = e => { const d = e.type === 'change' ? e.target : e.dataTransfer || e.clipboardData; if (d && d.files && [...d.files].some(f => !f.name.startsWith('puente-'))) md.adjunto = true; };
+    // Archivos del usuario (no los que adjunta la propia app)
+    const conArchivos = e => { const d = e.type === 'change' ? e.target : e.dataTransfer || e.clipboardData; if (d && d.files && [...d.files].some(f => !/^(puente-|Conversacion con )/.test(f.name))) md.adjunto = true; };
     for (const t of ['change', 'drop', 'paste']) document.addEventListener(t, conArchivos, true);
     let recT = 0;
     document.addEventListener('input', () => { clearTimeout(recT); recT = setTimeout(pintarRec, 250); }, true);
@@ -727,9 +740,8 @@
     $('rec').onclick = () => { const c = recomendacion(); if (!c || c.puesto) return; ponerModelo({ fam: c.fam, ver: c.ver, niv: c.niv }); };
     let antes = '';
     setInterval(() => {
-      // Al vaciarse la caja (mensaje enviado) se recuerda de qué tipo era, para los «¿y la de Italia?»
       const t = composerText(findComposer());
-      if (antes && !t) { const k = MODELOS.clasificar(antes, { enPuntual: md.ultimo === 'puntual' }); md.ultimo = k === 'sigue' ? 'puntual' : k; md.ruta = path(); md.nuevo = !convPath(); md.t = Date.now(); md.adjunto = false; }
+      if (antes && !t) md.adjunto = false;
       antes = t; if (!MODELOS.ocupado) pintarRec();
     }, 600);
   }
@@ -737,7 +749,7 @@
   /* =================== Contexto compartido en chats nuevos =================== */
   let ctxDoneFor = '';
   async function maybeContext() {
-    if (!alive() || !isHome()) return;
+    if (!alive() || SITE !== 'gemini' || !isHome() || juntando()) return;
     const key = location.href;
     if (ctxDoneFor === key) return;
     ctxDoneFor = key;
@@ -745,26 +757,104 @@
     if (!D.cfg.ctx) return;
     const proj = projectFor(SITE, projectPath());
     const text = PUENTE.block({ header: 'Contexto compartido entre Claude y Gemini.', withMem: true, instr: D.instr, mem: D.mem, project: proj });
-    if (SITE === 'gemini') {
-      prepend = { text, chatId: null, from: null };
-      showChip('Tu memoria e instrucciones compartidas irán con tu primer mensaje.');
-      return;
-    }
-    const ed = await waitComposer(10000);
-    if (!ed || location.href !== key || !isHome()) return;
-    // Claude guarda el borrador con sus archivos: si ya está puesta, no se adjunta otra vez
-    for (let i = 0; i < 8; i++) { await sleep(250); if (enCaja('puente-contexto')) { esconderFichas(); return; } }
-    if (location.href !== key) return;
-    const ok = await attachFile(text, 'puente-contexto.txt');
-    funcCheck('adjuntar', ok);
-    if (!ok) toast('No he podido adjuntar la memoria compartida. Puedes ponerla desde el menú ☰.');
+    prepend = { text, chatId: null, from: null };
+    showChip('Tu memoria e instrucciones compartidas irán con tu primer mensaje.');
+  }
+
+  /* =================== Juntar la memoria de Claude y la de Gemini =================== */
+  // Cada IA tiene su propia memoria y ninguna deja leerla desde fuera, así que se le pide a ella: un
+  // mensaje le da los datos que no sabe (los guarda en SU memoria) y le pide los suyos con «Recordar:»,
+  // que capture() guarda. Orden: Claude → Gemini → Claude otra vez si Gemini sabía algo nuevo.
+  // En Claude el mensaje queda escrito y lo envía el usuario; en Gemini se envía solo.
+  const TITULO = 'Juntar mi memoria de Claude y Gemini.';
+  const SITIO_PASO = { c1: 'claude', g: 'gemini', c2: 'claude' };
+  let J = null;   // { paso, t, enviado, ids, instr }
+  const juntando = () => !!(J && Date.now() - J.t < 20 * 60 * 1000);
+  async function leerJ() { try { J = (await chrome.storage.local.get('juntar')).juntar || null; } catch (e) { J = null; } if (J && !juntando()) { J = null; } return J; }
+  async function ponerJ(x) { J = x; if (x) await chrome.storage.local.set({ juntar: x }); else await chrome.storage.local.remove('juntar'); }
+  async function sabeDe() { const { sabe = {} } = await chrome.storage.local.get('sabe'); return { claude: [], gemini: [], instr: {}, t: {}, ...sabe }; }
+  // Lo que esa IA todavía no sabe
+  async function nuevoPara(site) {
+    const s = await sabeDe();
+    return { mem: D.mem.filter(m => m.by !== site && !s[site].includes(m.id)), instr: D.instr.trim() && s.instr[site] !== D.instr.trim() ? D.instr.trim() : '', t: s.t[site] || 0 };
+  }
+  function mensajeJuntar(nu, pedir) {
+    const p = [TITULO], ids = [];
+    let largo = 0; const l = [];
+    for (const m of nu.mem) { if (largo + m.text.length > 1800) break; l.push('- ' + m.text); ids.push(m.id); largo += m.text.length + 3; }
+    const instr = nu.instr.length <= 700 ? nu.instr : '';
+    if (l.length) p.push('Guarda en tu memoria estos datos sobre mí:\n' + l.join('\n'));
+    if (instr) p.push('Guarda también cómo quiero que me respondas siempre:\n' + instr);
+    if (pedir) p.push('Escríbeme todo lo que ya sabías de mí por tu memoria y nuestros chats' + (l.length ? ', sin repetir lo de arriba' : '') + ': quién soy, mis gustos, mis proyectos y cómo quiero que me respondas. Un dato por línea, y cada línea empezando por «Recordar:». No incluyas contraseñas ni datos bancarios.');
+    p.push('Desde ahora, cuando te cuente algo nuevo y duradero sobre mí, termina tu respuesta con una línea que empiece por «Recordar:» y el dato.');
+    return { text: p.join('\n\n'), ids, instr };
+  }
+  async function empezarJuntar(paso) {
+    if (SITE === 'claude' && isHome() && composerText(findComposer()) && !composerText(findComposer()).startsWith(TITULO)) return toast('Tienes un mensaje a medias. Envíalo o bórralo y vuelve a pulsar.', 6000);
+    await ponerJ({ paso, t: Date.now(), enviado: false });
+    togglePanel(false);
+    location.assign(HOME[SITIO_PASO[paso]]);
+  }
+  async function pasoJuntar() {
+    if (!await leerJ() || SITIO_PASO[J.paso] !== SITE || J.enviado || !isHome()) return false;
+    const ed = await waitComposer(20000);
+    if (!ed) { await ponerJ(null); toast(`No he podido abrir ${NAME[SITE]}. ¿Tienes la sesión iniciada?`, 7000); return true; }
+    if (composerText(ed).startsWith(TITULO)) return true;
+    await refresh();
+    const q = mensajeJuntar(await nuevoPara(SITE), J.paso !== 'c2');
+    await sleep(500);
+    const ok = await insertText(ed, q.text, true);
+    if (!ok) { funcCheck('juntar', false, 'no se escribe el mensaje'); await ponerJ(null); toast('No he podido escribir el mensaje. Ya se ha avisado para arreglarlo.', 6000); return true; }
+    await ponerJ({ ...J, ids: q.ids, instr: q.instr });
+    if (SITE === 'gemini') { toast('Pidiéndole a Gemini lo que sabe de ti…', 6000); await sleep(400); await sendGemini(); }
+    else toast(J.paso === 'c2' ? 'Último paso: pulsa Enter y Claude guardará lo que sabía Gemini.' : 'Pulsa Enter. Cuando Claude responda, sigo yo con Gemini.', 15000);
+    return true;
+  }
+  let jIgual = 0, jAntes = '', jOcupado = false;
+  async function vigilarJuntar() {
+    if (jOcupado || !juntando() || SITIO_PASO[J.paso] !== SITE || !alive()) return;
+    const mios = PIEZAS.all('user').map(x => x.innerText || ''), mio = mios.length && mios[mios.length - 1].includes(TITULO);
+    if (!mio) return;
+    jOcupado = true;
+    try {
+      if (!J.enviado) {
+        const s = await sabeDe();
+        s[SITE] = [...new Set(s[SITE].concat(J.ids || []))]; if (J.instr) s.instr[SITE] = J.instr; s.t[SITE] = Date.now();
+        await chrome.storage.local.set({ sabe: s });
+        await ponerJ({ ...J, enviado: true, t: Date.now() });
+      }
+      const ai = PIEZAS.all('ai'), txt = ai.length ? (ai[ai.length - 1].innerText || '').trim() : '';
+      if (generating() || !txt || txt !== jAntes) { jAntes = txt; jIgual = 0; return; }
+      if (++jIgual < 3) return;
+      await capture();
+      await refresh();
+      const paso = J.paso;
+      if (paso === 'c1') { await ponerJ({ paso: 'g', t: Date.now(), enviado: false }); location.assign(HOME.gemini); return; }
+      const nu = paso === 'g' ? await nuevoPara('claude') : null;
+      if (nu && (nu.mem.length || (nu.instr && nu.instr.length <= 700))) { await ponerJ({ paso: 'c2', t: Date.now(), enviado: false }); location.assign(HOME.claude); return; }
+      await ponerJ(null);
+      toast(`Memorias juntadas: ${D.mem.length} datos en total.`, 8000);
+    } finally { jOcupado = false; }
+  }
+  setInterval(() => { vigilarJuntar().catch(() => {}); }, 1500);
+  // Aviso en los chats nuevos de Claude: la primera vez, y cuando hay datos que Claude no sabe
+  async function avisoJuntar() {
+    if (SITE !== 'claude' || !isHome() || juntando()) return;
+    await refresh();
+    const nu = await nuevoPara('claude'), primera = !nu.t;
+    if (!primera && !nu.mem.length) return;
+    const firma = primera ? 'primera' : nu.mem.map(m => m.id).join();
+    if ((await chrome.storage.local.get('avisoJuntar')).avisoJuntar === firma) return;
+    showChip(primera ? 'La memoria de Claude y la de Gemini están separadas.' : `Hay ${nu.mem.length === 1 ? 'un dato nuevo' : nu.mem.length + ' datos nuevos'} sobre ti que Claude no sabe.`,
+      primera ? 'Juntarlas' : 'Pasárselos', () => empezarJuntar(primera ? 'c1' : 'c2'), () => chrome.storage.local.set({ avisoJuntar: firma }));
   }
 
   /* =================== Guardar la memoria marcada con «Recordar:» =================== */
   let capT = 0;
   function scheduleCapture() { clearTimeout(capT); capT = setTimeout(capture, 4000); }
   async function capture() {
-    if (!alive() || !D || !D.cfg.capture) return;
+    if (!alive() || !D || (!D.cfg.capture && !juntando())) return;
+    if (generating()) return scheduleCapture();   // a medias se guardarían datos cortados
     const found = [];
     for (const a of PIEZAS.all('ai').slice(-6)) {
       for (const m of (a.innerText || '').matchAll(/^\s*\**\s*Recordar\s*\**\s*:\s*\**\s*(.+?)\s*\**\s*$/gim)) found.push(m[1]);
@@ -772,7 +862,7 @@
     if (!found.length) return;
     try {
       const added = await PUENTE.addMem(found, SITE);
-      if (added.length) toast(`${NAME[SITE]} ha guardado en la memoria compartida: ` + added.join(' · '), 6000);
+      if (added.length) toast(added.length > 3 ? `${NAME[SITE]} ha guardado ${added.length} datos en la memoria compartida.` : `${NAME[SITE]} ha guardado en la memoria compartida: ` + added.join(' · '), 6000);
     } catch (e) { toast(e.message); }
   }
 
@@ -925,7 +1015,7 @@
   // para arreglarlo. Ver MANTENIMIENTO.md en el repositorio.
   const PIEZA_NOMBRE = {
     composer: 'caja de texto', send: 'botón de enviar', user: 'tus mensajes', ai: 'respuestas',
-    fileInput: 'entrada para adjuntar', model: 'menú del modelo', modelo: 'cambiar modelo y esfuerzo', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'adjuntar en Claude'
+    fileInput: 'entrada para adjuntar', model: 'menú del modelo', modelo: 'cambiar modelo y esfuerzo', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'adjuntar en Claude', fichas: 'quitar archivos «puente» antiguos', juntar: 'juntar las memorias'
   };
   let fotoMenu = '';         // estructura del menú del modelo cuando algo falla
   let salud = null;          // última revisión de este sitio
@@ -1129,6 +1219,7 @@
     const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0
       ? `<div class="upd"><b>Hay una versión nueva (${esc(D.update.version)}).</b> Cierra la app y vuelve a abrirla para instalarla.${D.update.notas ? '<br>' + esc(D.update.notas) : ''}</div>` : '';
     if (tab === 'mem') {
+      const jt = (await sabeDe()).t;
       const list = D.mem.slice().reverse().filter(m => memFilter === 'all' || (m.by || 'tu') === memFilter);
       const n = k => D.mem.filter(m => (m.by || 'tu') === k).length;
       body.innerHTML = upd + `
@@ -1143,8 +1234,10 @@
           : `<div class="mi">${whoTag(m.by || 'tu')}<span class="txt">${esc(m.text)}</span><button class="ic" data-edit="${esc(m.id)}" title="Editar" aria-label="Editar">✎</button><button class="ic" data-del="${esc(m.id)}" title="Borrar" aria-label="Borrar">×</button></div>`).join('')
           : '<div class="empty">Todavía no hay nada. Las IAs guardan aquí lo que aprenden de ti, y tú puedes añadir cosas abajo o seleccionando texto en la página.</div>'}</div>
         <div class="row"><input id="newmem" placeholder="Añadir un dato sobre ti" aria-label="Nuevo dato"><button class="sec" id="addmem">Añadir</button></div>
+        <button class="pri full" id="juntar">Juntar la memoria de Claude y Gemini</button>
+        <p class="note" style="margin-top:4px">${jt.claude && jt.gemini ? 'Última vez: ' + esc(new Date(Math.min(jt.claude, jt.gemini)).toLocaleString('es-ES')) + '. ' : ''}Le pregunta a cada una qué sabe de ti, lo guarda aquí y se lo pasa a la otra. En Claude pulsas tú Enter; lo demás va solo.</p>
         <button class="sec full" id="askmem">Pedir a ${NAME[SITE]} que guarde lo que ha aprendido en este chat</button>
-        <p class="note">Las dos IAs reciben esta memoria al empezar cada chat, con quién guardó cada dato. Si les preguntas qué recuerdan de ti, te dicen lo de las dos.</p>`;
+        <p class="note">Gemini recibe esta memoria al empezar cada chat. Claude la guarda en su propia memoria: cuando haya datos nuevos, la app te avisa para pasárselos.</p>`;
       body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { memFilter = b.dataset.f; renderPanel(); });
       body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await PUENTE.delMem(b.dataset.del); renderPanel(); });
       body.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = b.dataset.edit; renderPanel().then(() => { const i = $('pbody').querySelector('#edinp'); if (i) { i.focus(); i.select(); } }); });
@@ -1154,6 +1247,7 @@
       const add = async () => { const i = body.querySelector('#newmem'); const v = i.value.trim(); if (!v) return; try { await PUENTE.addMem([v], 'tu'); renderPanel(); } catch (e) { toast(e.message); } };
       body.querySelector('#addmem').onclick = add;
       body.querySelector('#newmem').onkeydown = e => { if (e.key === 'Enter') add(); };
+      body.querySelector('#juntar').onclick = () => empezarJuntar('c1');
       body.querySelector('#askmem').onclick = async () => {
         const ed = findComposer(); if (!ed) { toast('No encuentro la caja de escribir'); return; }
         togglePanel(false);
@@ -1195,7 +1289,7 @@
             <div class="btns">${p.claude ? `<button class="sec" data-popen="claude" data-id="${esc(p.id)}">Abrir en Claude</button>` : ''}${p.gemini ? `<button class="sec" data-popen="gemini" data-id="${esc(p.id)}">Abrir en Gemini</button>` : ''}<button class="sec" data-pdel="${esc(p.id)}">Quitar enlace</button></div>
           </div>`).join('') + '</div>'
           : '<div class="empty">Ninguno todavía.</div>') +
-        `<p class="note">Los chats de un proyecto enlazado se pasan al proyecto equivalente de la otra IA, con sus instrucciones. Crear el proyecto en Claude lo haces tú (sus condiciones no dejan que lo haga un programa).</p>`;
+        `<p class="note">Los chats de un proyecto enlazado se pasan al proyecto equivalente de la otra IA, con sus instrucciones. Para que valgan en todos los chats del proyecto de Claude, pégalas también en sus instrucciones. Crear el proyecto en Claude lo haces tú (sus condiciones no dejan que lo haga un programa).</p>`;
       const go = body.querySelector('#plinkgo');
       if (go) go.onclick = async () => {
         const v = body.querySelector('#plink').value;
@@ -1210,7 +1304,7 @@
       body.innerHTML = upd + `<div class="sh">Instrucciones para las dos IAs</div>
         <textarea class="ta" id="instr" placeholder="Por ejemplo: Háblame de tú, con respuestas cortas y directas.">${esc(D.instr)}</textarea>
         <div class="row"><button class="pri" id="instrsave">Guardar</button><button class="sec" id="instrcopy">Copiar</button></div>
-        <p class="note">Las reciben las dos al empezar cada chat y al pasar una conversación de una a otra. Si además las quieres en sus propios ajustes, cópialas y pégalas en Claude (Ajustes → General → preferencias personales) y en Gemini (Instrucciones para Gemini).</p>`;
+        <p class="note">Gemini las recibe al empezar cada chat y Claude las guarda en su memoria al pulsar «Juntar la memoria». Si además las quieres en sus propios ajustes, cópialas y pégalas en Claude (Ajustes → General → preferencias personales) y en Gemini (Instrucciones para Gemini).</p>`;
       body.querySelector('#instrsave').onclick = async () => { await PUENTE.save({ instr: body.querySelector('#instr').value }); toast('Instrucciones guardadas'); };
       body.querySelector('#instrcopy').onclick = async () => { try { await navigator.clipboard.writeText(body.querySelector('#instr').value); toast('Copiadas'); } catch (e) { toast('No se han podido copiar'); } };
     } else {
@@ -1241,7 +1335,7 @@
         <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
         <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Volver sola a Claude cuando se renueve su uso (en automático)</span></label>
         <div class="sh">Memoria</div>
-        <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Pasar la memoria y las instrucciones al empezar cada chat nuevo</span></label>
+        <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Pasar la memoria y las instrucciones a Gemini al empezar cada chat nuevo</span></label>
         <label class="tg"><input type="checkbox" id="capture" ${c.capture ? 'checked' : ''}><span>Guardar sola lo que cada IA marque con «Recordar:»</span></label>
         <div class="sh">Tus datos</div>
         <div class="btns"><button class="sec" id="exp">Exportar copia</button><button class="sec" id="imp">Importar copia</button><button class="sec" id="wipe">Borrar la memoria</button></div>
@@ -1363,7 +1457,9 @@
     await checkAwaitLink();
     if (await homeRedirect()) return;
     const got = await processPending();
-    if (!got) maybeContext();
+    if (!got && !await pasoJuntar()) { maybeContext(); avisoJuntar(); }
+    if (SITE === 'claude' && !isHome() && chipCerrar) hideChip();
+    limpiarFichas();
     scheduleCapture(); scheduleLog(); paintBadges(); renderBar();
     clearTimeout(healthT); healthT = setTimeout(() => runHealth(false), 8000);
   }
@@ -1382,7 +1478,7 @@
       if (m.type === 'characterData') scan(m.target);
       else for (const n of m.addedNodes) scan(n);
     }
-    scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks(); esconderFichas();
+    scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks(); limpiarFichas();
   });
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {

@@ -62,7 +62,7 @@ document.querySelectorAll('nav a').forEach(a=>a.onclick=e=>{e.preventDefault();h
 const ed=document.querySelector('.ProseMirror'), inp=document.querySelector('input[type=file]');
 window.__att=[];
 inp.addEventListener('change',async()=>{for(const f of inp.files){const t=await f.text();window.__att.push({name:f.name,text:t});ficha(f.name,t);if(location.search.includes('borrador')){const b=JSON.parse(localStorage.getItem('borrador')||'[]');b.push({name:f.name,text:t});localStorage.setItem('borrador',JSON.stringify(b));}}});
-function ficha(name,text){const a={name,text};const d=document.createElement('div');d.className='att';d.innerHTML='<div><button type="button"><div>'+name.replace(/\.txt$/,'')+'</div><div>'+text.split('\n').length+' líneas</div><div>TXT</div></button><button type="button" aria-label="Quitar"></button></div>';d.querySelector('[aria-label]').onclick=()=>{d.remove();window.__att.splice(window.__att.findIndex(x=>x.name===name),1);};document.getElementById('atts').appendChild(d);}
+function ficha(name,text){const a={name,text};const d=document.createElement('div');d.className='att';d.innerHTML='<div><button type="button"><div><span>'+name.replace(/\.txt$/,'').slice(0,9)+'</span><span>'+name.replace(/\.txt$/,'').slice(9)+'</span></div><div>'+text.split('\n').length+' líneas</div><div>TXT</div></button><button type="button" aria-label="Quitar"></button></div>';d.querySelector('[aria-label]').onclick=()=>{d.remove();window.__att.splice(window.__att.findIndex(x=>x.name===name),1);};document.getElementById('atts').appendChild(d);}
 if(location.search.includes('borrador'))for(const f of JSON.parse(localStorage.getItem('borrador')||'[]')){window.__att.push(f);ficha(f.name,f.text);}
 ed.addEventListener('paste',e=>{e.preventDefault();const t=e.clipboardData.getData('text/plain');if(t.length>3000){const d=document.createElement('div');d.className='att';d.textContent='PASTED';document.getElementById('atts').appendChild(d);window.__att.push({name:'PASTED',text:t});}else document.execCommand('insertText',false,t);});
 function send(){
@@ -71,7 +71,7 @@ function send(){
   if(!P().startsWith('/chat/')){history.pushState({},'','/chat/new'+sent.length);}
   const c=load(); c.push(['u',t,window.__att.map(a=>a.name).join(', ')]); save(c);
   ed.innerText=''; window.__att=[]; document.getElementById('atts').innerHTML=''; draw();
-  setTimeout(()=>{const c=load(); c.push(['a','Respuesta de Claude de prueba.']); save(c); draw();},300);
+  setTimeout(()=>{const c=load(); c.push(['a',t.startsWith('Juntar mi memoria')?(t.includes('ya sabías')?'Guardado.\nRecordar: Se llama Marcos\nRecordar: Tiene una app con Claude y Gemini':'Guardado.'):'Respuesta de Claude de prueba.']); save(c); draw();},300);
 }
 ed.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
 document.querySelector('[aria-label="Send message"]').onclick=send;

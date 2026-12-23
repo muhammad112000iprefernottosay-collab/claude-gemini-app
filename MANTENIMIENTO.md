@@ -96,3 +96,13 @@ textos y roles con lo que buscan `itemsModelo`, `itemsNivel` y `verNiveles` en `
 réplica (`MENU` en `pruebas/replicas/claude.html`) como el menú real. Si salen modelos nuevos de una
 familia ya conocida no hay que tocar nada: se elige la versión más alta. Una frase mal clasificada se
 arregla añadiéndola a `pruebas/frases.json` (inventada, nunca copiada de un chat del usuario).
+
+## Desde la 2.6.0
+
+- En Claude no se adjunta nada al abrir un chat. Los «puente-…» que se vean son restos de borradores
+  antiguos: `limpiarYa()` los esconde y los quita. Si aun así se ven, llega un informe con «fichas».
+  El nombre puede venir partido en varios trozos de texto: buscar siempre en el elemento, no en el nodo.
+- Memoria: `empezarJuntar()` → pasos `c1` (Claude), `g` (Gemini), `c2` (Claude). En Claude solo se
+  ESCRIBE el mensaje; lo envía el usuario. No leer la memoria por direcciones internas de Claude.
+- Recomendación: `clasificar(texto, contexto(mensajes))`. Tipos y modelos en `META` (content.js). Una
+  frase mal clasificada se añade a `pruebas/frases.json` («tipo@mensaje anterior» si depende del chat).

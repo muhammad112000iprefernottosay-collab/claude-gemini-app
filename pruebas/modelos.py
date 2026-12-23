@@ -23,9 +23,9 @@ async def main():
         await page.goto('https://claude.ai/new'); await page.add_script_tag(content='var PIEZAS={};' + open(EXT + '/modelos.js', encoding='utf-8').read() + ';window.M=MODELOS')
         mal = []
         for k, l in frases.items():
-            c, _, enp = k.partition('@')
+            c, _, prev = k.partition('@')
             for t in l:
-                r = await page.evaluate("([t,p]) => M.clasificar(t,{enPuntual:p})", [t, bool(enp)])
+                r = await page.evaluate("([t,p]) => M.clasificar(t,M.contexto(p?[p]:[]))", [t, prev])
                 if r not in c.split('|'): mal.append((t, k, r))
         check(not mal, f'frases bien clasificadas ({sum(map(len, frases.values()))}) {mal}')
 
@@ -47,7 +47,7 @@ async def main():
         # 2) Recomendación: sale al escribir, no cambia nada, y un solo Enter envía
         await ir(N, 'Opus 5.6')
         check(not await page.locator(REC).is_visible(), 'sin texto no hay recomendación')
-        for t, q in [('en q año se fundo monster', 'Haiku 5.5 · Bajo'), ('que es un agujero negro', 'Sonnet 5.6 · Medio'), ('cual es el mejor movil', 'Sonnet 5.6 · Medio'),
+        for t, q in [('en q año se fundo monster', 'Haiku 5.5 · Bajo'), ('que es un agujero negro', 'Sonnet 5.6 · Bajo'), ('hazme un resumen de roma', 'Sonnet 5.6 · Medio'), ('compara el iphone con el samsung', 'Opus 5.6 · Medio'), ('cual es el mejor movil', 'Sonnet 5.6 · Medio'),
                      ('cuantas pastillas de ibuprofeno puedo tomar', 'Opus 5.6 · Alto'), ('quiero crear un videojuego', 'Opus 5.6 · Extra alto'), ('investiga la historia de monster', 'Opus 5.6 · Extra alto')]:
             v = await escribe(t); check(q in v, f'recomienda «{t}» -> {v}')
         await escribe('dime la capital d francia'); await page.screenshot(path=CAPT + '/m01_recomendacion.png')
@@ -55,7 +55,7 @@ async def main():
         n = len(await sent()); await page.keyboard.press('Enter'); await page.wait_for_timeout(900); s = (await sent())[n:]
         check([(x['t'], x['m']) for x in s] == [('dime la capital d francia', 'Opus 5.6 alto')], f'un Enter = enviado, con el modelo que había {s}')
         check('Haiku 5.5 · Bajo' in await escribe('y la de italia?'), 'la pregunta que sigue también se recomienda rápida')
-        for t, q in [('dame un plan de entrenamiento', 'Sonnet 5.6 · Medio'), ('cuantos años tiene messi', 'Haiku 5.5 · Bajo'), ('ahora hazme una web', 'Opus 5.6 · Extra alto'), ('cuanto mide el everest', 'Haiku 5.5 · Bajo'), ('arregla ese boton', 'Sonnet 5.6 · Medio')]:
+        for t, q in [('dame un plan de entrenamiento', 'Sonnet 5.6 · Medio'), ('cuantos años tiene messi', 'Haiku 5.5 · Bajo'), ('ahora hazme una web', 'Opus 5.6 · Extra alto'), ('cuanto mide el everest', 'Haiku 5.5 · Bajo'), ('arregla ese boton', 'Opus 5.6 · Medio'), ('sigue', 'Opus 5.6 · Extra alto')]:
             v = await escribe(t); check(q in v, f'en el mismo chat, cada mensaje con la suya: «{t}» -> {v}')
             await page.keyboard.press('Enter'); await page.wait_for_timeout(1500)
 
