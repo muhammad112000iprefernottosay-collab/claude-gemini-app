@@ -53,7 +53,7 @@ function draw(){
   const m=document.getElementById('msgs');
   document.title = P()==='/chat/abc'?'Plan running - Claude':(P().startsWith('/chat/')?'Chat - Claude':'Claude');
   document.getElementById('hdr').innerHTML = P().startsWith('/project/')?'<h1>Proyecto Viaje</h1>':'';
-  if(P().startsWith('/chat/')) m.innerHTML=load().map(([r,t,f])=>r==='u'?`<div class="mb-1 group">${f?`<div class="att">${f}</div>`:''}<div data-testid="user-message">${t}</div></div>`:`<div class="group relative"><div class="font-claude-response">${t.split('\n').map(x=>'<p>'+x+'</p>').join('')}</div></div>`).join('');
+  if(P().startsWith('/chat/')) m.innerHTML=load().map(([r,t,f])=>r==='u'?`<div class="mb-1 group">${f?`<div class="att">${f}</div>`:''}<div data-testid="user-message">${t}</div></div>`:`<div class="group relative"><div class="font-claude-response" data-testid="assistant-message">${t.split('\n').map(x=>'<p>'+x+'</p>').join('')}</div></div>`).join('');
   else m.innerHTML='';
 }
 draw();

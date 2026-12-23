@@ -44,6 +44,7 @@ class H(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Security-Policy', "frame-src 'self'; child-src 'self'")
         self.send_header('Access-Control-Allow-Origin', '*')
         self.send_header('Access-Control-Allow-Headers', '*')
+        self.send_header('Access-Control-Allow-Methods', '*')
         self.end_headers()
         self.wfile.write(b)
 
@@ -58,11 +59,23 @@ class H(http.server.BaseHTTPRequestHandler):
         if 'api.github.com' in host:
             if self.headers.get('Authorization', '') != 'Bearer llave-de-prueba':
                 return self.enviar(401, json.dumps({'message': 'Bad credentials'}))
+            p = u.path.split('/repos/')[-1].split('/')
+            if len(p) == 3 and p[2] == 'issues':
+                return self.enviar(200, json.dumps(leer_issues()[::-1]))
+            if len(p) == 4 and p[2] == 'issues':
+                i = next((x for x in leer_issues() if str(x['number']) == p[3]), None)
+                return self.enviar(200 if i else 404, json.dumps(i or {'message': 'Not Found'}))
             return self.enviar(200, json.dumps({'full_name': u.path.split('/repos/')[-1], 'private': True}))
         if u.path.startswith('/favicon'):
             return self.enviar(404, b'', 'text/plain')
+        if u.path == '/__vacio':
+            return self.enviar(200, '<!doctype html><title>vacío</title>', 'text/html; charset=utf-8')
+        if u.path == '/__fiel.js':
+            return self.enviar(200, open(os.path.join(REPLICAS, 'claude-fiel.js'), 'rb').read(), 'text/javascript; charset=utf-8')
         sitio = 'gemini' if 'gemini' in host else 'claude'
-        html = open(os.path.join(REPLICAS, sitio + '.html'), encoding='utf-8').read()
+        # FIEL=1: la réplica hecha con React y el editor de verdad (ver pruebas/fiel/claude.jsx)
+        nombre = 'claude-fiel' if sitio == 'claude' and os.environ.get('FIEL') else sitio
+        html = open(os.path.join(REPLICAS, nombre + '.html'), encoding='utf-8').read()
         v = urllib.parse.parse_qs(u.query).get('v', [''])[0]
         for a, b in VARIANTES[sitio].get(v, []):
             html = html.replace(a, b)
@@ -83,9 +96,19 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.enviar(201, json.dumps({'number': issue['number'], 'html_url': f'https://github.com/x/y/issues/{issue["number"]}'}))
         self.enviar(404, b'{}')
 
+    def do_PATCH(self):
+        n = int(self.headers.get('Content-Length', '0') or 0)
+        data = json.loads(self.rfile.read(n).decode('utf-8'))
+        if self.headers.get('Authorization', '') != 'Bearer llave-de-prueba':
+            return self.enviar(401, json.dumps({'message': 'Bad credentials'}))
+        l = leer_issues(); i = next((x for x in l if str(x['number']) == self.path.split('/')[-1]), None)
+        if not i: return self.enviar(404, json.dumps({'message': 'Not Found'}))
+        i.update(data); json.dump(l, open(ISSUES, 'w', encoding='utf-8'), ensure_ascii=False)
+        self.enviar(200, json.dumps(i))
+
 if __name__ == '__main__':
     cert, key = sys.argv[1], sys.argv[2]
-    s = http.server.ThreadingHTTPServer(('127.0.0.1', 8443), H)
+    s = http.server.ThreadingHTTPServer(('127.0.0.1', int(os.environ.get('PUERTO', '8443'))), H)
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(cert, key)
     s.socket = ctx.wrap_socket(s.socket, server_side=True)

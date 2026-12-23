@@ -26,7 +26,7 @@ function send(){
   const sent=JSON.parse(localStorage.getItem('gemSent')||'[]'); sent.push(t); localStorage.setItem('gemSent',JSON.stringify(sent));
   if(!/^\/app\/./.test(P())){const n=+(localStorage.getItem('gemN')||'123'); localStorage.setItem('gemN',String(n+1)); history.pushState({},'','/app/g'+n);}
   const c=load(); c.push(['u',t]); save(c); ed.innerText=''; draw();
-  setTimeout(()=>{const c=load(); c.push(['a',t.startsWith('Juntar mi memoria')?'Hecho.\nRecordar: Vive cerca de Madrid\nRecordar: Se llama Marcos':'Respuesta de Gemini de prueba.']); save(c); draw();},300);
+  setTimeout(()=>{const c=load(); c.push(['a',/todo lo que ya sabes de m/.test(t)?(window.__respuesta||'Aquí tienes la respuesta.')+'\n'+(localStorage.gemSabe||'Recordar: Vive cerca de Madrid\nRecordar: Se llama Marcos\nInstrucción: Usa ejemplos'):/me he comprado/.test(t)?'¡Enhorabuena!\nRecordar: Tiene una bici nueva':'Respuesta de Gemini de prueba.']); save(c); draw();},300);
 }
 ed.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});
 document.querySelector('.send-button').onclick=send;

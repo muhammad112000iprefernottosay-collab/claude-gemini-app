@@ -51,7 +51,7 @@ def fijar(ud, uid, ruta):
     # Deja la extensión apuntada en el perfil igual que el botón «Cargar descomprimida»
     f = ud + '/Default/Preferences'; d = json.load(open(f))
     m = json.load(open(ruta + '/manifest.json', encoding='utf-8'))
-    g = {'api': m['permissions'], 'explicit_host': m['host_permissions'], 'manifest_permissions': [], 'scriptable_host': m['content_scripts'][0]['matches']}
+    g = {'api': m['permissions'], 'explicit_host': m['host_permissions'], 'manifest_permissions': [], 'scriptable_host': sorted({x for c in m['content_scripts'] for x in c['matches']})}
     d.setdefault('extensions', {}).setdefault('settings', {})[uid] = {'active_permissions': g, 'granted_permissions': g, 'creation_flags': 38,
         'first_install_time': '13400000000000000', 'last_update_time': '13400000000000000', 'from_webstore': False, 'location': 4, 'path': ruta, 'preferences': {}}
     json.dump(d, open(f, 'w'))
@@ -67,7 +67,7 @@ def abrir(ud): return C(ud, RED)
 def pagina(c, url='https://claude.ai/chat/abc'):
     return c.cmd('Target.createTarget', {'url': url})['targetId']
 
-def caso(nombre, vieja, nueva, ver, borrador=False):
+def caso(nombre, vieja, nueva, ver, borrador=False, puentes=False):
     print('--', nombre)
     w = tempfile.mkdtemp(); ud, x = w + '/ud', w + '/ext'
     try:
@@ -77,6 +77,8 @@ def caso(nombre, vieja, nueva, ver, borrador=False):
         uid = c.cmd('Extensions.loadUnpacked', {'path': x})['id']; time.sleep(1.5); c.close(); fijar(ud, uid, x)
         c = abrir(ud); pagina(c); time.sleep(4)
         fondo(c, uid, "chrome.storage.local.set({gh:{repo:'a/b',token:'llave-de-prueba',status:'ok'}})")
+        if puentes:   # el borrador que dejaban las versiones viejas, junto a un archivo del usuario
+            c.ev(pagina(c), "localStorage.setItem('LSS-new:attachment', JSON.stringify({value:[1,2,3].map(i=>({id:'v'+i,file_name:'puente-contexto.txt'})).concat({id:'mio',file_name:'mis-apuntes.txt'})}))"); time.sleep(1)
         antes = fondo(c, uid, CODIGO); time.sleep(1); c.close()
         shutil.rmtree(x); shutil.copytree(nueva, x)          # la app se actualiza con Chrome cerrado
         c = abrir(ud); t = pagina(c); time.sleep(2)
@@ -86,6 +88,8 @@ def caso(nombre, vieja, nueva, ver, borrador=False):
         d = fondo(c, uid, CODIGO)
         check(d == ver and antes != ver, f'{nombre}: el fondo pasa de {antes} a {d}')
         check((fondo(c, uid, "chrome.storage.local.get('gh').then(d => d.gh.token)")) == 'llave-de-prueba', f'{nombre}: la llave sigue guardada')
+        if puentes:
+            v = json.loads(c.ev(t, "localStorage.getItem('LSS-new:attachment')")); check([x['file_name'] for x in v['value']] == ['mis-apuntes.txt'], f'{nombre}: el borrador ya no tiene «puente» y tu archivo sigue')
         if borrador:
             check('texto a medias' in str(c.ev(t, "document.querySelector('[contenteditable=true]').innerText")), f'{nombre}: no se pierde lo escrito')
             c.ev(t, "document.querySelector('[contenteditable=true]').innerText = ''"); time.sleep(9)
@@ -107,6 +111,7 @@ def de_git(commit):
 if __name__ == '__main__':
     srv = probar.arrancar_servidor()
     try:
+        caso('desde 2.6.0', de_git('70c2cd0'), RAIZ + '/extension', NUEVA, puentes=True)
         caso('desde 2.1.2', de_git('b9dfee3'), RAIZ + '/extension', NUEVA)
         caso('desde 2.1.0', de_git('e435171'), RAIZ + '/extension', NUEVA)
         fut = tempfile.mkdtemp() + '/ext'; shutil.copytree(RAIZ + '/extension', fut)

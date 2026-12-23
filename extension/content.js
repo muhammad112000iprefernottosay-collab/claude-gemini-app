@@ -1,8 +1,9 @@
 // Se ejecuta dentro de claude.ai y gemini.google.com (las páginas reales).
-// Añade: barra para cambiar de IA, chats y proyectos compartidos, memoria común,
-// y el paso de una IA a la otra cuando se acaba el uso.
-// En Claude nunca envía mensajes por su cuenta (sus condiciones no lo permiten):
-// lo hablado en Gemini va adjunto al siguiente mensaje que envíes tú.
+// Añade: barra para cambiar de IA, chats y proyectos compartidos, lo que sabe cada IA de ti compartido
+// solo (sincro.js), recomendación de modelo (recomendar.js) y el paso de una IA a la otra cuando se
+// acaba el uso. Los archivos «puente» antiguos los quita limpieza.js.
+// En Claude nunca envía mensajes por su cuenta (sus condiciones no lo permiten): lo que añade va detrás
+// del mensaje que envías tú con tu Enter, sin retenerlo.
 (() => {
   'use strict';
   if (window.__puenteIA2) return;
@@ -33,6 +34,9 @@
   const alive = () => { try { return !!chrome.runtime?.id; } catch (e) { return false; } };
   const hhmm = t => new Date(t).toLocaleString('es-ES', { weekday: (t - Date.now() > 20 * 3600 * 1000) ? 'long' : undefined, hour: '2-digit', minute: '2-digit' });
 
+  // Lo que ha ido pasando en esta página, para la revisión propia
+  const VISTO = { rec: 0, notas: 0, notasOk: 0, sinNota: '', error: '' };
+  const apuntarError = (donde, e) => { const t = donde + ': ' + String(e && e.message || e).slice(0, 120); if (!VISTO.error.includes(t)) VISTO.error = (VISTO.error ? VISTO.error + ' | ' : '') + t; VISTO.error = VISTO.error.slice(0, 600); };
   let D = null; // copia de los datos guardados
   async function refresh() { if (!alive()) return D; try { D = await PUENTE.get(); } catch (e) {} renderBar(); return D; }
   const available = site => { const l = D && D.limits[site]; return !l || (l.resetAt && l.resetAt <= Date.now()); };
@@ -72,7 +76,6 @@
     .mini i{width:7px;height:7px;border-radius:50%;display:block}
     .chip{position:fixed;top:48px;left:50%;transform:translateX(-50%);background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--ot);border-radius:12px;box-shadow:0 6px 20px #0000002a;padding:7px 8px 7px 12px;font-size:13px;display:flex;align-items:center;gap:8px;max-width:min(560px,94vw)}
     .chip button{border:0;background:none;color:var(--mut);font-size:15px;padding:0 4px}
-    .chip #chipb{background:var(--ink);color:var(--bg);border-radius:8px;padding:5px 11px;font:600 13px system-ui,sans-serif;cursor:pointer}
     .panel{position:fixed;top:0;right:0;width:min(390px,100vw);height:100vh;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 40px #00000030;display:flex;flex-direction:column}
     .ph{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 8px}
     .ph b{font-size:16px}.ph small{color:var(--mut);font-weight:400;margin-left:6px;font-size:12px}
@@ -146,7 +149,7 @@
       <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
     </div>
     <button class="mini" id="mini" hidden title="Mostrar la barra" aria-label="Mostrar la barra"><i style="background:var(--c)"></i><i style="background:var(--g)"></i></button>
-    <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipb" hidden></button><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
+    <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
     <div class="panel" id="panel" hidden role="dialog" aria-label="Claude + Gemini">
       <div class="ph"><b>Claude + Gemini<small>v${VER}</small></b><button class="x" id="close" aria-label="Cerrar">×</button></div>
       <div class="tabs" id="tabs">
@@ -167,16 +170,6 @@
   </div>`;
   document.documentElement.appendChild(host);
   const $ = id => root.getElementById(id);
-
-  // Estilos para lo que se añade dentro de la propia página (marcas en la lista de chats)
-  const pageCss = document.createElement('style');
-  pageCss.textContent = `.puente-badge{display:inline-flex!important;align-items:center;margin-left:6px;padding:0 5px;border-radius:999px;font:700 9.5px/16px system-ui,sans-serif!important;color:#fff!important;background:linear-gradient(90deg,${COLOR.claude},${COLOR.gemini});vertical-align:middle;flex:none;letter-spacing:.2px}
-  .puente-hide{display:none!important}
-  [data-puente-oculto]{display:none!important}
-  .puente-ctx{border:1px solid #8884;border-left:4px solid ${COLOR[OTHER]};border-radius:10px;padding:7px 10px;margin:4px 0;font:13px/1.4 system-ui,sans-serif;color:inherit;background:#8881}
-  .puente-ctx button{border:0;background:none;color:${COLOR[OTHER]};font:600 13px system-ui,sans-serif;cursor:pointer;padding:0;margin-left:6px}
-  .puente-ctx .q{margin-top:6px;white-space:pre-wrap}`;
-  (document.head || document.documentElement).appendChild(pageCss);
 
   let toastT = 0;
   function toast(t, ms = 4500) {
@@ -259,80 +252,18 @@
     } finally { setTimeout(() => { sending = false; }, 400); }
   }
   /* ---------- Archivos en Claude ---------- */
-  // Hasta la 2.5 la app adjuntaba «puente-contexto» en cada chat nuevo. Ya no se adjunta nada, pero
-  // Claude guarda los borradores con sus archivos: aquí se quitan los que quedaron.
-  const VIEJO = /puente-(contexto|desde-(claude|gemini))/;
-  const pegado = t => String(t || '').replace(/[\u200b\u200c\u200d\u2060\u00ad\ufeff]/g, '');
-  const NO_FICHA = '[contenteditable="true"], textarea, [data-testid="user-message"], [data-testid*="assistant-message"], .font-claude-response, .font-claude-message, nav, aside, script, style';
-  const LIMITE = '[contenteditable="true"], textarea, input[type="file"], [data-testid="user-message"], [data-testid*="assistant-message"], [data-testid="model-selector-dropdown"]';
-  const ETIQ = el => ['aria-label', 'title', 'alt'].map(a => el.getAttribute(a) || '').join(' ');
-  // Se mira el elemento entero y no cada trozo de texto: Claude puede partir el nombre en varios trozos
-  function fichasViejas() {
-    if (!VIEJO.test(pegado(document.body.textContent)) && !document.querySelector('[aria-label*="puente-"], [title*="puente-"], [alt*="puente-"]')) return [];
-    const tiene = el => VIEJO.test(pegado(el.textContent)) || VIEJO.test(ETIQ(el));
-    const out = new Set();
-    const baja = el => {
-      if (el === host || el.matches(NO_FICHA)) return;
-      const hijos = [...el.children].filter(h => tiene(h) || h.querySelector('[aria-label*="puente-"], [title*="puente-"], [alt*="puente-"]'));
-      if (hijos.length) return hijos.forEach(baja);
-      if (tiene(el)) out.add(ficha(el));
-    };
-    baja(document.body);
-    return [...out];
-  }
-  // De la etiqueta con el nombre se sube hasta la ficha entera, sin llevarse otros archivos ni la caja
-  function ficha(el) {
-    const n = x => (pegado(x.textContent).match(/puente-(contexto|desde-(claude|gemini))/g) || []).length;
-    while (el.parentElement && el.parentElement !== document.body) {
-      const p = el.parentElement;
-      if (p.querySelector(LIMITE) || n(p) > 1 || pegado(p.textContent).replace(/\s+/g, ' ').trim().length > 70) break;
-      const completa = /TXT|líneas|lines/i.test(el.textContent);
-      if ([...p.children].some(h => h !== el && (h.matches('img') || h.querySelector('img') || (completa && h.textContent.trim())))) break;
-      el = p;
-    }
-    return el;
-  }
-  const enCaja = el => { for (let k = 0, q = el; k < 14 && q && q !== document.body; k++, q = q.parentElement) if (q.querySelector('[contenteditable="true"], textarea')) return !q.querySelector('[data-testid="user-message"]'); return false; };
-  const intentos = new WeakMap();
-  let limpiaT = 0, limpiaAviso = false;
-  function limpiarFichas() { if (SITE === 'claude' && !limpiaT) limpiaT = setTimeout(() => { limpiaT = 0; limpiarYa(); }, 150); }
-  function limpiarYa() {
-    const l = fichasViejas(); if (!l.length) return;
-    for (const f of l) {
-      f.setAttribute('data-puente-oculto', '');
-      if (!enCaja(f) || (intentos.get(f) || 0) >= 3) continue;
-      intentos.set(f, (intentos.get(f) || 0) + 1);
-      const bs = [...f.querySelectorAll('button, [role="button"]')];
-      const x = bs.find(b => /remove|quitar|eliminar|borrar|delete|descartar|discard|close|cerrar/i.test(ETIQ(b) + ' ' + (b.getAttribute('data-testid') || ''))) || (bs.length > 1 && bs.find(b => !b.textContent.trim()));
-      if (x) x.click();
-    }
-    // Si a pesar de todo se sigue viendo alguna, se manda un informe con la página de verdad
-    setTimeout(() => {
-      const mal = fichasViejas().some(f => visible(f));
-      if (mal && !limpiaAviso) { limpiaAviso = true; funcCheck('fichas', false); }
-      else if (fichasViejas().some(enCaja)) limpiarFichas();
-    }, 1200);
-  }
-
   // Adjunta un texto como archivo en Claude (como si lo arrastraras). Solo se usa para traer una
   // conversación de Gemini. Se hace UNA vez: si no se ve claro que ha entrado, no se repite.
   async function attachFile(text, name) {
-    const file = new File([text], name, { type: 'text/plain' });
-    const stem = name.replace(/\.txt$/, ''), ed = findComposer();
-    let zona = ed; for (let k = 0; k < 8 && zona && zona.parentElement && !(zona.matches('form, fieldset')); k++) zona = zona.parentElement;
-    const huella = () => (pegado(document.body.textContent).split(stem).length - 1) + (zona && zona.isConnected ? zona.querySelectorAll('button, img, [role="button"]').length : 0);
+    const file = new File([text], name, { type: 'text/plain' }), stem = HONDO.letras(name.replace(/\.txt$/, ''));
+    const ed = findComposer(), z = PIEZAS.zona() || document.body;
+    const huella = () => (z.isConnected ? HONDO.visto(z, 20000).split(stem).length - 1 + HONDO.todos(z, 'button, img, [role="button"], [role="listitem"]').length : 0);
     const base = huella(), seen = () => huella() > base;
-    const inputs = PIEZAS.all('fileInput');
-    let inp = null, puesto = false;
-    if (ed) { let p = ed.parentElement; for (let k = 0; k < 8 && p && !inp; k++, p = p.parentElement) inp = p.querySelector('input[type="file"]'); }
-    inp = inp || inputs[0];
+    const inp = HONDO.todos(z, 'input[type="file"]')[0] || PIEZAS.all('fileInput')[0];
     const dt = new DataTransfer(); dt.items.add(file);
-    if (inp) {
-      try { inp.files = dt.files; puesto = true; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
-    }
-    if (!puesto && ed) {
-      try { caretEnd(ed); ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); } catch (e) {}
-    }
+    let puesto = false;
+    if (inp) { try { inp.files = dt.files; puesto = true; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {} }
+    if (!puesto && ed) { try { caretEnd(ed); ed.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); } catch (e) {} }
     for (let i = 0; i < 48; i++) { if (seen()) return true; await sleep(250); }
     return false;
   }
@@ -362,13 +293,13 @@
     const h = [...document.querySelectorAll('main h1, main h2, header h1')].find(visible);
     return (h && h.innerText.trim().slice(0, 80)) || document.title.replace(/\s*[-–|]\s*(Claude|Gemini|Google Gemini)\s*$/i, '').trim() || 'Proyecto';
   }
+  // Tu mensaje sin lo que añadió la app (si está tapado, se lee de la copia que se ve)
   function userText(n) {
-    let el = n;
-    if (SITE === 'gemini') el = n.querySelector('.query-text') || n;
-    let t = '';
-    if (el.querySelector('.puente-ctx')) {
-      t = [...el.childNodes].filter(c => !(c.classList && c.classList.contains('puente-ctx'))).map(c => c.textContent || '').join('\n');
-    } else t = el.innerText || el.textContent || '';
+    let el = SITE === 'gemini' ? n.querySelector('.query-text:not([data-puente-clon])') || n : n;
+    const c = tapados.get(el);
+    let t;
+    if (c && c.isConnected) { const k = c.cloneNode(true); k.querySelectorAll('.puente-ctx').forEach(x => x.remove()); t = textoLineas(k); }
+    else t = PUENTE.stripBlock(el.innerText || el.textContent || '').rest;
     return t.replace(/\u200b/g, '').replace(/^(You said|Tú dijiste|Has dicho|Dijiste)\s*:?\s*\n+/i, '').trim();
   }
   function transcript() {
@@ -380,12 +311,10 @@
       let t;
       if (isUser) {
         t = userText(n);
-        const s = PUENTE.stripBlock(t);
-        if (s.had) t = s.rest;
       } else {
         const el = SITE === 'gemini' ? (n.querySelector('message-content') || n) : n;
         t = (el.innerText || '').replace(/\u200b/g, '').replace(/^(Gemini said|Gemini ha dicho|Claude said)\s*:?\s*\n+/i, '').trim();
-        t = t.replace(/^\s*(?:[-•*·]\s*|\d+[.)]\s*)?\**\s*[«"]?Recordar[»"]?\s*\**\s*:.*$/gim, '').trim();
+        t = t.split('\n').filter(l => !SINCRO.esLinea(l)).join('\n').trim();
       }
       if (t) turns.push({ role: isUser ? 'user' : 'ai', text: t.slice(0, 20000) });
     }
@@ -455,7 +384,9 @@
     await PUENTE.putChat(chat);
     if (o.reason === 'limit' || o.reason === 'back') await saveAway(target, chat.id);
     if (!first && !delta.length && !question) { location.assign(url); return; }
-    const text = PUENTE.block({ header, withMem: first, instr: D.instr, mem: D.mem, project: first ? tproj : null, conv: { site: SITE, turns: delta } });
+    // A Gemini se le cuenta además lo que se sabe de ti. A Claude no hace falta: irá con tu mensaje.
+    const nt = first && target === 'gemini' && !privado() ? SINCRO.notaGemini({ ...datosNota(), project: tproj }) : null;
+    const text = PUENTE.block({ header, nota: nt && nt.texto, conv: { site: SITE, turns: delta } });
     const mode = target === 'gemini' ? (question ? 'send' : 'prepend') : 'attach';
     await chrome.storage.local.set({ pending: { to: target, from: SITE, chatId: chat.id, mode, text, question, t: Date.now() } });
     location.assign(url);
@@ -467,15 +398,11 @@
   }
 
   /* =================== Recibir lo que viene de la otra IA =================== */
-  let prepend = null; // contexto que irá delante de tu próximo mensaje en Gemini
+  let prepend = null; // conversación que irá delante de tu próximo mensaje en Gemini
   let awaitLink = null; // { chatId, until }: enlazar el chat cuando la página tenga dirección propia
-  let chipCerrar = null;
-  function showChip(text, boton, hacer, cerrar) {
-    $('chipt').textContent = text; $('chip').hidden = false; chipCerrar = cerrar || null;
-    $('chipb').hidden = !boton; $('chipb').textContent = boton || ''; $('chipb').onclick = () => { hideChip(); hacer(); };
-  }
+  function showChip(text) { $('chipt').textContent = text; $('chip').hidden = false; }
   function hideChip() { $('chip').hidden = true; }
-  $('chipx').onclick = () => { if (chipCerrar) chipCerrar(); else prepend = null; hideChip(); };
+  $('chipx').onclick = () => { prepend = null; hideChip(); };
   function copyBanner(text, from) {
     const b = $('banner');
     b.innerHTML = `<b>He traído la conversación de ${esc(NAME[from])}, pero no he podido ponerla sola.</b><span>Pulsa «Copiar» y pégala en la caja de escribir con Ctrl+V.</span><div class="bb"><button class="pri" id="bcopy">Copiar</button><button class="sec" id="bclose">Cerrar</button></div>`;
@@ -552,34 +479,39 @@
     return true;
   }
 
-  // Al enviar en Gemini con contexto pendiente, se pone delante y se envía todo junto.
-  async function deliverPrepend(ed, txt) {
-    const pre = prepend; prepend = null; hideChip();
-    const ok = await insertText(ed, pre.text + '\n\n' + txt, true);
+  // Al enviar en Gemini: la conversación que viene de Claude va delante; la nota de la app, detrás.
+  async function deliverGemini(ed, txt) {
+    const pre = prepend, nt = pre ? null : nota; prepend = nota = null; hideChip();
+    const ok = await insertText(ed, pre ? pre.text + '\n\n' + txt : txt + '\n\n' + nt.texto, true);
     funcCheck('insertar', ok);
-    if (!ok) { prepend = pre; showChip('No he podido añadir el contexto. Vuelve a intentarlo.'); return; }
+    if (!ok) {
+      // Tu mensaje no se pierde ni se queda sin enviar: va tal cual
+      if (pre) { prepend = pre; showChip('No he podido añadir la conversación. Vuelve a intentarlo.'); return; }
+      await insertText(ed, txt, true);
+    }
     await sleep(200);
     const before = PIEZAS.all('user').length;
     await sendGemini();
     const sent = await verifySent(before);
     funcCheck('enviar', sent, PIEZAS.strategy('send', PIEZAS.via.send));
     if (!sent) showChip('No he podido enviar el mensaje. Está escrito en la caja: envíalo tú con Enter.');
-    if (pre.chatId) await setAwaitLink(pre.chatId);
+    if (pre && pre.chatId) await setAwaitLink(pre.chatId);
   }
-  async function interceptSend(e) {
+  function interceptSend(e) {
     const ed = findComposer(); if (!ed) return false;
-    const txt = composerText(ed);
-    if (SITE === 'gemini' && prepend && txt) {
+    const txt = composerText(ed); if (!txt) return false;
+    if (SITE === 'gemini' && (prepend || nota)) {
       e.preventDefault(); e.stopImmediatePropagation();
-      deliverPrepend(ed, txt);
+      deliverGemini(ed, txt);
       return true;
     }
-    if (SITE === 'claude' && D && D.cfg.mode === 'auto' && !available('claude') && available('gemini') && txt) {
+    if (SITE === 'claude' && D && D.cfg.mode === 'auto' && !available('claude') && available('gemini')) {
       e.preventDefault(); e.stopImmediatePropagation();
       toast('Claude está agotado: tu mensaje va a Gemini.');
       switchTo('gemini', { reason: 'limit', question: txt });
       return true;
     }
+    if (SITE === 'claude') { apuntarNivel(txt); ponerNota(e, ed); }   // el Enter sigue su camino
     return false;
   }
   document.addEventListener('keydown', e => {
@@ -597,10 +529,8 @@
   /* =================== Modelo y esfuerzo en Claude: recomendación y selector rápido =================== */
   // La recomendación solo se enseña. El modelo cambia únicamente cuando el usuario pulsa una casilla
   // del selector o la propia recomendación. Aquí no se toca nunca el Enter ni el botón de enviar.
-  const META = {
-    puntual: { fam: 'haiku', niv: 'bajo' }, sencilla: { fam: 'sonnet', niv: 'bajo' }, normal: { fam: 'sonnet', niv: 'medio' },
-    trabajo: { fam: 'opus', niv: 'medio' }, delicado: { fam: 'opus', niv: 'alto' }, grande: { fam: 'opus', niv: 'extra' }
-  };
+  // Nivel que da recomendar.js (0 a 6) → modelo y esfuerzo
+  const NIVELES = [['haiku', 'bajo'], ['sonnet', 'bajo'], ['sonnet', 'medio'], ['sonnet', 'alto'], ['opus', 'alto'], ['opus', 'extra'], ['opus', 'max']];
   const DE_SERIE = ['Opus 5.6', 'Opus 5.5', 'Sonnet 5.6', 'Haiku 5.5'];
   const mayus = t => t[0].toUpperCase() + t.slice(1);
   let menuVisto = { modelos: [], niveles: {}, t: 0 };
@@ -619,25 +549,48 @@
     return [...n].map(x => MODELOS.modeloDe(x)).filter(Boolean).sort((x, y) => MODELOS.FAM.indexOf(y.fam) - MODELOS.FAM.indexOf(x.fam) || MODELOS.num(y.ver) - MODELOS.num(x.ver));
   }
   const nuevoDe = fam => listaModelos().find(m => m.fam === fam);
-  // Qué recomendar para lo que hay escrito. Siempre un modelo y un esfuerzo concretos: { fam, niv, nombre, puesto }
+  // Cuánto exige lo que ya se está haciendo en este chat (0 a 6): por tus últimos mensajes, por si Claude
+  // está usando herramientas o escribiendo código, y por lo último que se apuntó al enviar.
+  const nivelDe = {};
+  const claveNivel = () => 'puente-nivel:' + (convPath() || 'nuevo');
+  function nivelChat() {
+    if (!convPath()) return 0;
+    const l = PIEZAS.all('user').slice(-6).map(x => userText(x).slice(0, 3000)), k = path() + '|' + l.join('|');
+    if (nivelDe.k === k) return nivelDe.n;
+    const ai = PIEZAS.all('ai').slice(-4), obra = ai.some(x => x.querySelector('pre, [data-testid="TurnStatus"]')) ? 4 : 0;
+    let antes = 0; try { antes = +sessionStorage.getItem(claveNivel()) || 0; } catch (e) {}
+    nivelDe.k = k; nivelDe.n = RECOMENDAR.chat(l, Math.max(obra, l.length < 3 ? antes : 0));
+    return nivelDe.n;
+  }
+  function apuntarNivel(txt) {
+    const r = RECOMENDAR.mensaje(txt, { chat: nivelChat() }); if (!r) return;
+    const n = Math.max(r.nivel, nivelChat() - 1);
+    try { sessionStorage.setItem(claveNivel(), n); if (!convPath()) setTimeout(() => { if (convPath()) sessionStorage.setItem(claveNivel(), n); }, 4000); } catch (e) {}
+  }
+  // Qué recomendar para lo que hay escrito. Siempre un modelo y un esfuerzo concretos: { fam, ver, niv, nombre, puesto, porque }
   function recomendacion() {
     if (SITE !== 'claude' || !D || !D.cfg.recomendar) return null;
-    const txt = composerText(findComposer()); if (!txt || txt.startsWith('/')) return null;
+    const txt = SINCRO.separar(composerText(findComposer())).resto; if (!txt || txt.startsWith('/')) return null;
     const a = MODELOS.leer(); if (!a) return null;
-    // De qué va el chat: se mira en tus últimos mensajes de la página
-    const chat = MODELOS.contexto(PIEZAS.all('user').slice(-5).map(x => (x.textContent || '').slice(0, 3000)));
-    let tipo = MODELOS.clasificar(txt, chat);
-    if (!tipo) return null;
-    if (md.adjunto && (tipo === 'puntual' || tipo === 'sencilla')) tipo = 'normal';
-    const q = META[tipo], m = a.fam === q.fam ? a : nuevoDe(q.fam); if (!m) return null;
-    return { tipo, fam: q.fam, ver: m.ver, niv: q.niv, nombre: m.nombre, puesto: a.fam === q.fam && a.niv === q.niv };
+    const r = RECOMENDAR.mensaje(txt, { chat: nivelChat(), adjunto: md.adjunto }); if (!r) return null;
+    let [fam, niv] = NIVELES[r.nivel];
+    // El más nuevo de esa familia; si aún no se ha leído la lista de tu cuenta y ya usas esa familia, el que tienes
+    const m = (menuVisto.t || a.fam !== fam ? nuevoDe(fam) : null) || (a.fam === fam ? a : nuevoDe(fam)); if (!m) return null;
+    const hay = menuVisto.niveles[m.nombre];
+    if (hay && hay.length > 1) while (!hay.includes(niv) && MODELOS.NIVEL.indexOf(niv) > 0) niv = MODELOS.NIVEL[MODELOS.NIVEL.indexOf(niv) - 1];
+    return { tipo: r.tipo, porque: r.porque, fam, ver: m.ver, niv, nombre: m.nombre, puesto: a.nombre === m.nombre && a.niv === niv };
   }
-  // La caja de escribir entera (con sus botones), para colocarse al lado
+  // La caja de escribir entera, para colocarse al lado. Hay cajas que no ocupan sitio (display: contents):
+  // de esas no vale la medida, así que se sigue subiendo.
   function cajaEscribir() {
     const ed = findComposer(), b = PIEZAS.one('model'); if (!ed) return null;
-    let el = ed;
-    while (el.parentElement && el.parentElement !== document.body && !(b && el.parentElement.contains(b)) && el.parentElement.getBoundingClientRect().height < innerHeight * 0.5) el = el.parentElement;
-    return el.getBoundingClientRect();
+    let mejor = ed.getBoundingClientRect();
+    for (let el = ed.parentElement; el && el !== document.body && !(b && el.contains(b)); el = el.parentElement) {
+      const r = el.getBoundingClientRect();
+      if (r.height >= innerHeight * 0.5) break;
+      if (r.width > 40 && r.height > 10) mejor = r;
+    }
+    return mejor;
   }
   function pintarRec() {
     const el = $('rec'); if (!el || SITE !== 'claude') return;
@@ -646,10 +599,12 @@
     const html = c.puesto ? `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <i>✓ ya puesto</i>`
       : `<span>Recomendado:</span> <b>${esc(MODELOS.texto(c))}</b> <u>Poner</u>`;
     if (el.dataset.h !== html) { el.innerHTML = html; el.dataset.h = html; }
+    el.title = 'Por: ' + c.porque + (c.puesto ? '' : '. Pulsa para ponerlo.');
     el.disabled = !!c.puesto;
     el.hidden = false;
-    el.style.right = Math.max(8, innerWidth - caja.right + 10) + 'px';
-    el.style.top = Math.max(50, caja.top - el.offsetHeight - 6) + 'px';
+    el.style.right = Math.min(innerWidth - el.offsetWidth - 8, Math.max(8, innerWidth - caja.right + 10)) + 'px';
+    el.style.top = Math.min(innerHeight - el.offsetHeight - 8, Math.max(50, caja.top - el.offsetHeight - 6)) + 'px';
+    VISTO.rec++;
   }
   // Pone modelo y esfuerzo de una vez, a petición del usuario. Si elige otra cosa mientras se está
   // cambiando, se queda con lo último que haya marcado.
@@ -732,7 +687,7 @@
       if (/^(Enter| |ArrowDown|ArrowUp)$/.test(e.key) && enBoton(e)) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) abrirSel(); }
     }, true);
     // Archivos del usuario (no los que adjunta la propia app)
-    const conArchivos = e => { const d = e.type === 'change' ? e.target : e.dataTransfer || e.clipboardData; if (d && d.files && [...d.files].some(f => !/^(puente-|Conversacion con )/.test(f.name))) md.adjunto = true; };
+    const conArchivos = e => { if (!e.isTrusted) return; const d = e.type === 'change' ? e.target : e.dataTransfer || e.clipboardData; if (d && d.files && [...d.files].some(f => !/^(puente-|Conversacion con )/.test(f.name))) md.adjunto = true; };
     for (const t of ['change', 'drop', 'paste']) document.addEventListener(t, conArchivos, true);
     let recT = 0;
     document.addEventListener('input', () => { clearTimeout(recT); recT = setTimeout(pintarRec, 250); }, true);
@@ -746,124 +701,104 @@
     }, 600);
   }
 
-  /* =================== Contexto compartido en chats nuevos =================== */
-  let ctxDoneFor = '';
-  async function maybeContext() {
-    if (!alive() || SITE !== 'gemini' || !isHome() || juntando()) return;
-    const key = location.href;
-    if (ctxDoneFor === key) return;
-    ctxDoneFor = key;
-    await refresh();
-    if (!D.cfg.ctx) return;
-    const proj = projectFor(SITE, projectPath());
-    const text = PUENTE.block({ header: 'Contexto compartido entre Claude y Gemini.', withMem: true, instr: D.instr, mem: D.mem, project: proj });
-    prepend = { text, chatId: null, from: null };
-    showChip('Tu memoria e instrucciones compartidas irán con tu primer mensaje.');
+  /* =================== Lo que sabe cada IA de ti, compartido solo (textos en sincro.js) =================== */
+  const privado = () => /[?&](incognito|temporary|temp)=(true|1)/i.test(location.search);
+  let nota = null;   // lo que irá con tu próximo mensaje: { texto, ids, instr, pide }
+  const datosNota = () => ({ mem: D.mem, sabe: SINCRO.leerSabe(D.sabe), instr: D.instr });
+  async function guardarSabe(f) { const { sabe } = await chrome.storage.local.get('sabe'), x = SINCRO.leerSabe(sabe); f(x); await PUENTE.save({ sabe: x }); }
+  function prepararNota() {
+    nota = null;
+    if (!alive() || !D || !D.cfg.ctx || !isHome() || privado()) return;
+    nota = SITE === 'claude' ? SINCRO.notaClaude(datosNota()) : SINCRO.notaGemini({ ...datosNota(), project: projectFor(SITE, projectPath()) });
   }
-
-  /* =================== Juntar la memoria de Claude y la de Gemini =================== */
-  // Cada IA tiene su propia memoria y ninguna deja leerla desde fuera, así que se le pide a ella: un
-  // mensaje le da los datos que no sabe (los guarda en SU memoria) y le pide los suyos con «Recordar:»,
-  // que capture() guarda. Orden: Claude → Gemini → Claude otra vez si Gemini sabía algo nuevo.
-  // En Claude el mensaje queda escrito y lo envía el usuario; en Gemini se envía solo.
-  const TITULO = 'Juntar mi memoria de Claude y Gemini.';
-  const SITIO_PASO = { c1: 'claude', g: 'gemini', c2: 'claude' };
-  let J = null;   // { paso, t, enviado, ids, instr }
-  const juntando = () => !!(J && Date.now() - J.t < 20 * 60 * 1000);
-  async function leerJ() { try { J = (await chrome.storage.local.get('juntar')).juntar || null; } catch (e) { J = null; } if (J && !juntando()) { J = null; } return J; }
-  async function ponerJ(x) { J = x; if (x) await chrome.storage.local.set({ juntar: x }); else await chrome.storage.local.remove('juntar'); }
-  async function sabeDe() { const { sabe = {} } = await chrome.storage.local.get('sabe'); return { claude: [], gemini: [], instr: {}, t: {}, ...sabe }; }
-  // Lo que esa IA todavía no sabe
-  async function nuevoPara(site) {
-    const s = await sabeDe();
-    return { mem: D.mem.filter(m => m.by !== site && !s[site].includes(m.id)), instr: D.instr.trim() && s.instr[site] !== D.instr.trim() ? D.instr.trim() : '', t: s.t[site] || 0 };
+  // En Claude: al pulsar tú Enter (o el botón de enviar), la nota se escribe detrás de tu mensaje en ese
+  // mismo instante y tu Enter sigue su camino, sin retenerlo. Si por lo que sea no llega a enviarse, se
+  // quita de la caja y tu texto se queda como estaba.
+  const hayMenu = () => [...document.querySelectorAll('[role="listbox"], [role="menu"], [data-tippy-root], .suggestion-menu')].some(m => PIEZAS.visible(m) && !host.contains(m));
+  function ponerNota(e, ed) {
+    const n = nota;
+    if (!n || !e.isTrusted || !isHome() || privado() || (ed.textContent || '').includes(SINCRO.INI)) return;
+    if (generating() || hayMenu()) { VISTO.sinNota = generating() ? 'Claude estaba respondiendo' : 'había un menú abierto'; return; }
+    try { ed.focus(); caretEnd(ed); document.execCommand('insertText', false, ' ' + n.texto); } catch (err) { apuntarError('poner nota', err); }
+    if (!(ed.textContent || '').includes(SINCRO.FIN)) { quitarNota(); VISTO.sinNota = 'la caja no la admite'; funcCheck('nota', false, VISTO.sinNota); return; }
+    nota = null; VISTO.notas++;
+    confirmarNota(n);
   }
-  function mensajeJuntar(nu, pedir) {
-    const p = [TITULO], ids = [];
-    let largo = 0; const l = [];
-    for (const m of nu.mem) { if (largo + m.text.length > 1800) break; l.push('- ' + m.text); ids.push(m.id); largo += m.text.length + 3; }
-    const instr = nu.instr.length <= 700 ? nu.instr : '';
-    if (l.length) p.push('Guarda en tu memoria estos datos sobre mí:\n' + l.join('\n'));
-    if (instr) p.push('Guarda también cómo quiero que me respondas siempre:\n' + instr);
-    if (pedir) p.push('Escríbeme todo lo que ya sabías de mí por tu memoria y nuestros chats' + (l.length ? ', sin repetir lo de arriba' : '') + ': quién soy, mis gustos, mis proyectos y cómo quiero que me respondas. Un dato por línea, y cada línea empezando por «Recordar:». No incluyas contraseñas ni datos bancarios.');
-    p.push('Desde ahora, cuando te cuente algo nuevo y duradero sobre mí, termina tu respuesta con una línea que empiece por «Recordar:» y el dato.');
-    return { text: p.join('\n\n'), ids, instr };
-  }
-  async function empezarJuntar(paso) {
-    if (SITE === 'claude' && isHome() && composerText(findComposer()) && !composerText(findComposer()).startsWith(TITULO)) return toast('Tienes un mensaje a medias. Envíalo o bórralo y vuelve a pulsar.', 6000);
-    await ponerJ({ paso, t: Date.now(), enviado: false });
-    togglePanel(false);
-    location.assign(HOME[SITIO_PASO[paso]]);
-  }
-  async function pasoJuntar() {
-    if (!await leerJ() || SITIO_PASO[J.paso] !== SITE || J.enviado || !isHome()) return false;
-    const ed = await waitComposer(20000);
-    if (!ed) { await ponerJ(null); toast(`No he podido abrir ${NAME[SITE]}. ¿Tienes la sesión iniciada?`, 7000); return true; }
-    if (composerText(ed).startsWith(TITULO)) return true;
-    await refresh();
-    const q = mensajeJuntar(await nuevoPara(SITE), J.paso !== 'c2');
-    await sleep(500);
-    const ok = await insertText(ed, q.text, true);
-    if (!ok) { funcCheck('juntar', false, 'no se escribe el mensaje'); await ponerJ(null); toast('No he podido escribir el mensaje. Ya se ha avisado para arreglarlo.', 6000); return true; }
-    await ponerJ({ ...J, ids: q.ids, instr: q.instr });
-    if (SITE === 'gemini') { toast('Pidiéndole a Gemini lo que sabe de ti…', 6000); await sleep(400); await sendGemini(); }
-    else toast(J.paso === 'c2' ? 'Último paso: pulsa Enter y Claude guardará lo que sabía Gemini.' : 'Pulsa Enter. Cuando Claude responda, sigo yo con Gemini.', 15000);
-    return true;
-  }
-  let jIgual = 0, jAntes = '', jOcupado = false;
-  async function vigilarJuntar() {
-    if (jOcupado || !juntando() || SITIO_PASO[J.paso] !== SITE || !alive()) return;
-    const mios = PIEZAS.all('user').map(x => x.innerText || ''), mio = mios.length && mios[mios.length - 1].includes(TITULO);
-    if (!mio) return;
-    jOcupado = true;
-    try {
-      if (!J.enviado) {
-        const s = await sabeDe();
-        s[SITE] = [...new Set(s[SITE].concat(J.ids || []))]; if (J.instr) s.instr[SITE] = J.instr; s.t[SITE] = Date.now();
-        await chrome.storage.local.set({ sabe: s });
-        await ponerJ({ ...J, enviado: true, t: Date.now() });
-      }
-      const ai = PIEZAS.all('ai'), txt = ai.length ? (ai[ai.length - 1].innerText || '').trim() : '';
-      if (generating() || !txt || txt !== jAntes) { jAntes = txt; jIgual = 0; return; }
-      if (++jIgual < 3) return;
-      await capture();
-      await refresh();
-      const paso = J.paso;
-      if (paso === 'c1') { await ponerJ({ paso: 'g', t: Date.now(), enviado: false }); location.assign(HOME.gemini); return; }
-      const nu = paso === 'g' ? await nuevoPara('claude') : null;
-      if (nu && (nu.mem.length || (nu.instr && nu.instr.length <= 700))) { await ponerJ({ paso: 'c2', t: Date.now(), enviado: false }); location.assign(HOME.claude); return; }
-      await ponerJ(null);
-      toast(`Memorias juntadas: ${D.mem.length} datos en total.`, 8000);
-    } finally { jOcupado = false; }
-  }
-  setInterval(() => { vigilarJuntar().catch(() => {}); }, 1500);
-  // Aviso en los chats nuevos de Claude: la primera vez, y cuando hay datos que Claude no sabe
-  async function avisoJuntar() {
-    if (SITE !== 'claude' || !isHome() || juntando()) return;
-    await refresh();
-    const nu = await nuevoPara('claude'), primera = !nu.t;
-    if (!primera && !nu.mem.length) return;
-    const firma = primera ? 'primera' : nu.mem.map(m => m.id).join();
-    if ((await chrome.storage.local.get('avisoJuntar')).avisoJuntar === firma) return;
-    showChip(primera ? 'La memoria de Claude y la de Gemini están separadas.' : `Hay ${nu.mem.length === 1 ? 'un dato nuevo' : nu.mem.length + ' datos nuevos'} sobre ti que Claude no sabe.`,
-      primera ? 'Juntarlas' : 'Pasárselos', () => empezarJuntar(primera ? 'c1' : 'c2'), () => chrome.storage.local.set({ avisoJuntar: firma }));
-  }
-
-  /* =================== Guardar la memoria marcada con «Recordar:» =================== */
-  let capT = 0;
-  function scheduleCapture() { clearTimeout(capT); capT = setTimeout(capture, 4000); }
-  async function capture() {
-    if (!alive() || !D || (!D.cfg.capture && !juntando())) return;
-    if (generating()) return scheduleCapture();   // a medias se guardarían datos cortados
-    const found = [];
-    for (const a of PIEZAS.all('ai').slice(-6)) {
-      for (const m of (a.innerText || '').matchAll(/^\s*\**\s*Recordar\s*\**\s*:\s*\**\s*(.+?)\s*\**\s*$/gim)) found.push(m[1]);
+  function quitarNota() {
+    const ed = findComposer(); if (!ed || !(ed.textContent || '').includes(SINCRO.INI)) return true;
+    const w = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT); let a = null, b = null, t;
+    while ((t = w.nextNode())) {
+      if (!a) { const i = t.data.indexOf(SINCRO.INI); if (i > -1) a = [t, Math.max(0, i - (t.data[i - 1] === ' ' ? 1 : 0))]; }
+      if (a) { const j = t.data.lastIndexOf(SINCRO.FIN); if (j > -1) b = [t, j + SINCRO.FIN.length]; }
     }
-    if (!found.length) return;
-    try {
-      const added = await PUENTE.addMem(found, SITE);
-      if (added.length) toast(added.length > 3 ? `${NAME[SITE]} ha guardado ${added.length} datos en la memoria compartida.` : `${NAME[SITE]} ha guardado en la memoria compartida: ` + added.join(' · '), 6000);
-    } catch (e) { toast(e.message); }
+    if (!a) return true;
+    if (!b) { const u = a[0]; b = [u, u.data.length]; }
+    ed.focus();
+    const r = document.createRange(); r.setStart(...a); r.setEnd(...b);
+    const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
+    document.execCommand('delete');
+    return !(ed.textContent || '').includes(SINCRO.INI);
+  }
+  async function confirmarNota(n) {
+    for (let i = 0; i < 40; i++) {
+      await sleep(i < 4 ? 60 : 250);
+      const u = PIEZAS.all('user').some(x => (x.textContent || '').includes(SINCRO.INI));
+      if (u) {
+        VISTO.notasOk++;
+        await guardarSabe(x => { x.claude.ids = [...new Set(x.claude.ids.concat(n.ids))].slice(-2000); if (n.instr) x.claude.instr = n.instr; });
+        funcCheck('nota', true);
+        if (n.n) toast(`Claude ha recibido ${n.n === 1 ? 'un dato nuevo' : n.n + ' datos nuevos'} de lo que sabe Gemini de ti.`, 3500);
+        return;
+      }
+      // Si en la caja solo queda la nota, tu mensaje ya salió sin ella: se quita en el acto. Si sigue tu
+      // texto, se da medio segundo a que salga y luego se quita la nota y se deja tu texto.
+      const ed = findComposer(), t = ed ? ed.textContent || '' : '';
+      if (t.includes(SINCRO.INI) && (i >= 5 || !SINCRO.separar(t).resto)) quitarNota();
+    }
+    // El mensaje se envió sin la nota, o no se envió: tu texto está bien, pero hay que saberlo
+    funcCheck('nota', false, convPath() ? 'el mensaje se envió sin la nota' : 'no se envió');
+    prepararNota();
+  }
+
+  /* ---------- Leer lo que contestan ---------- */
+  let capT = 0, capAntes = '';
+  function scheduleCapture(ms = 2500) { clearTimeout(capT); capT = setTimeout(() => capture().catch(e => apuntarError('leer respuestas', e)), ms); }
+  async function capture() {
+    if (!alive() || !D || privado()) return;
+    if (generating()) return scheduleCapture();        // a medias se guardarían datos cortados
+    const ai = PIEZAS.all('ai').slice(-4), ahora = ai.map(x => (x.textContent || '').length).join();
+    if (ahora !== capAntes) { capAntes = ahora; if (ai.length) return scheduleCapture(1500); }
+    const mios = PIEZAS.all('user');
+    for (const a of ai) {
+      const L = SINCRO.leerLineas(textoLineas(a)); if (!L.datos.length && !L.instrucciones.length) continue;
+      // El mensaje tuyo que va justo antes: ¿llevaba la nota que pide la lista entera?
+      const u = mios.filter(m => m.compareDocumentPosition(a) & 4).pop(), lista = !!(u && SINCRO.pideLista(u.textContent));
+      if (!lista && !D.cfg.capture) continue;
+      const marca = SITE + SINCRO.huella((convPath() || '') + L.datos.join('|') + L.instrucciones.join('|'));
+      const { leidos = [] } = await chrome.storage.local.get('leidos');
+      if (leidos.includes(marca)) continue;
+      const cur = await PUENTE.get(), p = SINCRO.poner(cur.mem, SITE, L, { gone: cur.gone, id: PUENTE.newId });
+      try {
+        await PUENTE.save({ mem: p.mem, leidos: leidos.concat(marca).slice(-400) });
+        if (lista) await guardarSabe(x => { x[SITE].lista = Date.now(); });
+        if (p.nuevos.length) toast(p.nuevos.length > 2 ? `${NAME[SITE]} ha compartido ${p.nuevos.length} cosas que sabe de ti.` : `${NAME[SITE]} recordará: ` + p.nuevos.map(m => m.text).join(' · '), 5000);
+        if (lista) funcCheck('lista', true);
+      } catch (e) { toast(e.message); }
+    }
+  }
+  // Texto de una respuesta con un salto por línea, aunque esté tapado (innerText no los pone si no se ve)
+  function textoLineas(el) {
+    let t = '';
+    const b = n => {
+      if (n.nodeType === 3) { t += n.data; return; }
+      if (n.nodeType !== 1 || (n !== el && n.hasAttribute('data-puente-clon')) || n.tagName === 'BUTTON') return;
+      if (n.tagName === 'BR') { t += '\n'; return; }
+      const bl = /^(P|LI|DIV|H[1-6]|PRE|TR|UL|OL|BLOCKQUOTE)$/.test(n.tagName);
+      if (bl && t && !t.endsWith('\n')) t += '\n';
+      n.childNodes.forEach(b);
+      if (bl && !t.endsWith('\n')) t += '\n';
+    };
+    b(el); return t;
   }
 
   /* =================== Marcas en la lista de chats y bloque plegado =================== */
@@ -890,23 +825,89 @@
       $('carry').title = mine && linked.has(mine) ? `Seguir este chat compartido en ${NAME[OTHER]}` : `Llevar este chat a ${NAME[OTHER]}`;
     }, now ? 0 : 1200);
   }
-  function foldBlocks() {
-    for (const n of document.querySelectorAll(SEL.user)) {
-      if (host.contains(n) || n.dataset.puente === '1') continue;
-      const el = SITE === 'gemini' ? (n.querySelector('.query-text') || n) : n;
-      const raw = el.textContent || '';
-      if (!raw.includes(PUENTE.MARK)) continue;
-      n.dataset.puente = '1';
-      const from = NAME[OTHER];
-      const count = (raw.match(/(^|\n)\s*(Yo|Claude|Gemini):\s/g) || []).length;
-      const rest = PUENTE.stripBlock(el.innerText || raw).rest;
-      const box = document.createElement('div');
-      box.className = 'puente-ctx';
-      box.innerHTML = `↪ Contexto de ${esc(from)}${count ? ` (${count} mensajes)` : ''} y memoria compartida<button type="button">Ver</button>${rest ? `<div class="q">${esc(rest)}</div>` : ''}`;
-      el.classList.add('puente-hide');
-      el.insertAdjacentElement('beforebegin', box);
-      box.querySelector('button').onclick = ev => { ev.stopPropagation(); const h = el.classList.toggle('puente-hide'); ev.target.textContent = h ? 'Ver' : 'Ocultar'; };
+
+  /* =================== Lo que la app añade a los mensajes no se ve =================== */
+  // Se esconde el elemento de la página y en su sitio se pone una copia sin la nota. No se toca el texto
+  // original: es de la página, y cambiarlo podría romperla.
+  const tapados = new WeakMap(), hechos = new WeakMap();
+  const esconder = el => { el.setAttribute('data-puente-oculto', ''); el.style.setProperty('display', 'none', 'important'); };
+  const ensenar = el => { if (el.hasAttribute('data-puente-oculto')) { el.removeAttribute('data-puente-oculto'); el.style.removeProperty('display'); } };
+  function copiaDe(el) {
+    const c = el.cloneNode(true);
+    for (const x of [c, ...c.querySelectorAll('*')]) { x.removeAttribute('id'); x.removeAttribute('data-testid'); x.removeAttribute('data-test-id'); }
+    c.setAttribute('data-puente-clon', ''); c.style.removeProperty('display'); c.removeAttribute('data-puente-oculto');
+    return c;
+  }
+  function podar(el) {   // quita lo que se ha quedado vacío
+    for (const h of [...el.children]) { podar(h); if (!h.textContent.trim() && !h.querySelector('img, svg, video, canvas, input') && !/^(IMG|SVG|VIDEO|CANVAS|INPUT|BR)$/i.test(h.tagName)) h.remove(); }
+    while (el.lastChild && ((el.lastChild.nodeType === 3 && !el.lastChild.data.trim()) || el.lastChild.nodeName === 'BR')) el.lastChild.remove();
+    while (el.firstChild && ((el.firstChild.nodeType === 3 && !el.firstChild.data.trim()) || el.firstChild.nodeName === 'BR')) el.firstChild.remove();
+  }
+  function cortarNota(c) {
+    const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let a = null, b = null, t, u = null;
+    while ((t = w.nextNode())) { u = t; if (!a) { const i = t.data.indexOf(PUENTE.MARK); if (i > -1) a = [t, i]; } if (a) { const j = t.data.lastIndexOf(PUENTE.END); if (j > -1) b = [t, j + PUENTE.END.length]; } }
+    if (!a) return;
+    const r = document.createRange(); r.setStart(...a); if (b) r.setEnd(...b); else r.setEnd(u, u.data.length);
+    r.deleteContents(); podar(c);
+    const ul = document.createTreeWalker(c, NodeFilter.SHOW_TEXT); let z = null; while ((t = ul.nextNode())) if (t.data.trim()) z = t; if (z) z.data = z.data.trimEnd();
+  }
+  function taparMio(n) {
+    const el = SITE === 'gemini' ? n.querySelector('.query-text:not([data-puente-clon])') || n : n;
+    const raw = el.textContent || '', viejo = tapados.get(el);
+    if (hechos.get(el) === raw && (!viejo || viejo.isConnected)) return;
+    if (viejo) { viejo.remove(); tapados.delete(el); }
+    hechos.set(el, raw);
+    if (!raw.includes(PUENTE.MARK)) { ensenar(el); return; }
+    const c = copiaDe(el); cortarNota(c);
+    const turnos = raw.includes('[Conversación con ') ? (raw.split('[Conversación con ')[1].match(/(Yo|Claude|Gemini): /g) || []).length : 0;
+    if (turnos) {
+      const x = document.createElement('div'); x.className = 'puente-ctx'; x.textContent = `↪ Sigue lo hablado en ${NAME[OTHER]}`;
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Ver'; x.appendChild(b); c.prepend(x);
+      b.onclick = ev => { ev.stopPropagation(); const v = el.hasAttribute('data-puente-oculto'); if (v) ensenar(el); else esconder(el); b.textContent = v ? 'Ocultar' : 'Ver'; };
     }
+    el.insertAdjacentElement('beforebegin', c);
+    tapados.set(el, c); esconder(el);
+    if (!turnos && c.textContent.length < 500) {   // «Mostrar más» sale por lo larga que es la nota, no tu mensaje
+      const m = n.closest('article, user-query, [data-testid="transcript-row"]') || n.parentElement;
+      for (const b of m ? m.querySelectorAll('button') : []) if (/^(mostrar m[aá]s|ver m[aá]s|expandir|show more|expand)/i.test((b.getAttribute('aria-label') || b.textContent || '').trim())) esconder(b);
+    }
+  }
+  // En las respuestas se esconden las líneas «Recordar:» e «Instrucción:»
+  function taparSuyo(n, ultima) {
+    const raw = n.textContent || '';
+    if (hechos.get(n) === raw) return;
+    hechos.set(n, raw);
+    const fin = ultima && generating();
+    if (!/recordar|instrucci/i.test(raw) && !fin && !n.querySelector('[data-puente-oculto]')) return;
+    const hojas = [...n.querySelectorAll('p, li, pre, h1, h2, h3, h4, h5, h6')].filter(e => !e.closest('[data-puente-clon]') && !(e.tagName === 'LI' && e.querySelector('p, li')) && !(e.tagName !== 'PRE' && e.closest('pre')));
+    hojas.forEach((e, i) => {
+      const l = textoLineas(e).split('\n').map(x => x.trim()).filter(Boolean), sobra = l.map((x, k) => SINCRO.esLinea(x) || (fin && i === hojas.length - 1 && k === l.length - 1 && SINCRO.empieza(x)));
+      const viejo = tapados.get(e); if (viejo) { viejo.remove(); tapados.delete(e); }
+      if (!sobra.some(Boolean)) { ensenar(e); return; }
+      if (!sobra.every(Boolean)) {   // un párrafo con líneas de las dos clases: copia sin las que sobran
+        const c = copiaDe(e); let k = -1, linea = [], todas = [linea];
+        for (const h of [...c.childNodes]) { if (h.nodeName === 'BR') { linea = []; todas.push(linea); linea.push(h); } else linea.push(h); }
+        for (const x of todas) { if (!x.some(h => (h.textContent || '').trim())) continue; k++; if (sobra[k]) x.forEach(h => h.remove()); }
+        podar(c); e.insertAdjacentElement('beforebegin', c); tapados.set(e, c);
+      }
+      esconder(e);
+    });
+    for (const u of n.querySelectorAll('ul, ol, div')) if (u.children.length && u.querySelector(':scope > [data-puente-oculto]')) {
+      if ([...u.childNodes].every(h => (h.nodeType === 1 ? h.hasAttribute('data-puente-oculto') : !(h.textContent || '').trim()))) { if (/^(UL|OL)$/.test(u.tagName)) esconder(u); }
+      else if (/^(UL|OL)$/.test(u.tagName)) ensenar(u);
+    }
+    // La raya que a veces ponen antes de esas líneas
+    for (const h of n.querySelectorAll('hr')) { let x = h.nextElementSibling, algo = false, oc = false; while (x) { if (x.hasAttribute('data-puente-oculto')) oc = true; else if (x.textContent.trim()) algo = true; x = x.nextElementSibling; } if (oc && !algo) esconder(h); else ensenar(h); }
+  }
+  // Repaso por si la última línea entró sin más cambios en la página
+  setInterval(() => { if (alive() && convPath()) tapar(); }, 1200);
+  // todo: la página entera (al abrirla). Si no, solo los últimos, que son los que cambian.
+  function tapar(todo) {
+    try {
+      const u = [...document.querySelectorAll(SEL.user)].filter(n => !host.contains(n) && !n.closest('[data-puente-clon]')), ai = [...document.querySelectorAll(SEL.ai)].filter(n => !host.contains(n));
+      (todo ? u : u.slice(-3)).forEach(taparMio);
+      (todo ? ai : ai.slice(-3)).forEach(n => taparSuyo(n, n === ai[ai.length - 1]));
+    } catch (e) { apuntarError('tapar', e); }
   }
 
   /* =================== Detectar que se ha acabado el uso =================== */
@@ -1015,7 +1016,8 @@
   // para arreglarlo. Ver MANTENIMIENTO.md en el repositorio.
   const PIEZA_NOMBRE = {
     composer: 'caja de texto', send: 'botón de enviar', user: 'tus mensajes', ai: 'respuestas',
-    fileInput: 'entrada para adjuntar', model: 'menú del modelo', modelo: 'cambiar modelo y esfuerzo', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'adjuntar en Claude', fichas: 'quitar archivos «puente» antiguos', juntar: 'juntar las memorias'
+    fileInput: 'entrada para adjuntar', model: 'menú del modelo', modelo: 'cambiar modelo y esfuerzo', insertar: 'escribir en la caja', enviar: 'enviar en Gemini', adjuntar: 'traer una conversación a Claude',
+    puentes: 'sin archivos «puente» a la vista', recomendacion: 'recomendación de modelo', nota: 'pasarle a Claude lo que no sabe', lista: 'lo que cuenta cada IA de ti', panel: 'panel de la app'
   };
   let fotoMenu = '';         // estructura del menú del modelo cuando algo falla
   let salud = null;          // última revisión de este sitio
@@ -1047,6 +1049,29 @@
   }
   // Revisión al abrir cada página. Si algo falla se vuelve a mirar 10 s después antes de avisar,
   // por si la página aún estaba cargando.
+  // ¿Queda algún archivo «puente» A LA VISTA? Se mira la página entera, los dibuje como los dibuje.
+  function verPuentes() {
+    if (SITE !== 'claude' || typeof LIMPIEZA === 'undefined' || !LIMPIEZA) return null;
+    const L = LIMPIEZA.estado, v = HONDO.fichas(document.body).filter(LIMPIEZA.seVe).length; L.aLaVista = v;
+    const n = L.quitados + L.ls + L.idb;
+    // Escondidos pero sin poder quitarlos: no se ven, aunque irían con tu próximo mensaje. Hay que saberlo.
+    return { st: v ? 'fallo' : L.quedan ? 'aviso' : 'ok', como: v ? `se ven ${v}` : L.quedan ? `escondidos, pero siguen puestos ${L.quedan}` : n ? `quitados ${n}` : '' };
+  }
+  // Con texto en la caja, la recomendación tiene que verse, y dentro de la ventana
+  function verRec() {
+    if (SITE !== 'claude' || !D || !D.cfg.recomendar || !composerText(findComposer()) || composerText(findComposer()).startsWith('/') || !$('sel').hidden || !$('panel').hidden || poniendo || MODELOS.ocupado) return null;
+    const c = recomendacion(), r = $('rec').getBoundingClientRect();
+    if (!c) return { st: 'fallo', como: MODELOS.leer() ? 'no sale ninguna' : 'no encuentro el modelo puesto' };
+    const bien = !$('rec').hidden && r.width > 60 && r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1;
+    return { st: bien ? 'ok' : 'fallo', como: bien ? '' : `fuera de sitio (${Math.round(r.left)},${Math.round(r.top)})` };
+  }
+  let recMal = 0;
+  if (SITE === 'claude') setInterval(() => {
+    const r = verRec(); if (!r) return;
+    if (r.st === 'ok') { recMal = 0; if (!(salud && salud.checks && salud.checks.recomendacion && salud.checks.recomendacion.st === 'ok')) storeSalud({ recomendacion: r }); return; }
+    pintarRec(); if (++recMal === 3) funcCheck('recomendacion', false, r.como);
+  }, 1500);
+
   async function runHealth(now) {
     if (!alive() || saludBusy || loggedOut()) return;
     const kind = pageKind();
@@ -1063,10 +1088,12 @@
         if (D && (D.cfg.recomendar || D.cfg.selector)) { const m = estado('model'); res.model = m.st === 'fallo' ? { ...m, st: 'aviso' } : m; }
         res.fileInput = { st: n ? (PIEZAS.via.fileInput > 0 ? 'aviso' : 'ok') : 'aviso', como: PIEZAS.strategy('fileInput', PIEZAS.via.fileInput) };
       }
+      const vp = verPuentes(); if (vp) res.puentes = vp;
       const bad = Object.values(res).some(v => v.st === 'fallo');
       if (bad && !now) { setTimeout(() => runHealth(true), 10000); return; }
       await storeSalud(res, kind);
       if (bad || Object.values(res).some(v => v.st === 'aviso')) sendReport(false);
+      mandarEstado();
     } catch (e) {} finally { saludBusy = false; }
   }
   // Resultado de una acción (escribir, enviar, adjuntar)
@@ -1098,6 +1125,24 @@
     }, 900) };
   }, true);
 
+  // Parte de estado: cada vez que se abre una página se manda cómo ha ido, TAMBIÉN cuando todo va bien.
+  // Es un único aviso que se va actualizando. Sin él, «no llegan fallos» no quiere decir que no los haya.
+  async function mandarEstado() {
+    if (!alive() || pageKind() === 'otra' || privado()) return;
+    try {
+      await loadSalud(); await refresh();
+      const n = k => D.mem.filter(m => (m.by || 'tu') === k).length, S = SINCRO.leerSabe(D.sabe), z = PIEZAS.zona();
+      const filas = SITE === 'claude' ? [...document.querySelectorAll('[data-testid="transcript-row"], article')].filter(a => a.querySelector(SEL.user) && a.querySelector('button, img')).slice(-1) : [];
+      await chrome.runtime.sendMessage({ type: 'estado', site: SITE, kind: pageKind(), d: {
+        ver: VER, t: Date.now(), path: PIEZAS.pathPattern(path()), checks: (salud && salud.ver === VER && salud.checks) || {},
+        limpieza: typeof LIMPIEZA !== 'undefined' && LIMPIEZA ? { ...LIMPIEZA.estado } : null, visto: { ...VISTO },
+        memoria: { claude: n('claude'), gemini: n('gemini'), tu: n('tu'), instrucciones: !!D.instr.trim(), sinPasar: SINCRO.falta('claude', D.mem, S).length, buzon: D.buzon ? { t: D.buzon.t, leido: D.buzon.leido, error: D.buzon.error || '' } : null, lista: { claude: S.claude.lista, gemini: S.gemini.lista } },
+        ajustes: { ctx: D.cfg.ctx, recomendar: D.cfg.recomendar, selector: D.cfg.selector, capture: D.cfg.capture },
+        menu: SITE === 'claude' ? { modelos: menuVisto.modelos, niveles: menuVisto.niveles, puesto: MODELOS.leer() } : null,
+        chrome: (navigator.userAgent.match(/Chrome\/[\d.]+/) || [''])[0], vp: innerWidth + 'x' + innerHeight, lang: document.documentElement.lang || ''
+      }, caja: z ? PIEZAS.snapshot(420, 13000, z) : '', mensaje: filas[0] ? PIEZAS.snapshot(160, 5000, filas[0]) : '' });
+    } catch (e) {}
+  }
   // Informe: lo arma la extensión y lo manda la parte de fondo (que tiene la llave de GitHub)
   async function buildReport(tipoForzado) {
     const { salud: all = {}, saludOk = {} } = await chrome.storage.local.get(['salud', 'saludOk']);
@@ -1211,15 +1256,27 @@
   }
   $('close').onclick = () => togglePanel(false);
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of root.querySelectorAll('.tb')) x.classList.toggle('on', x === b); renderPanel(); };
+  // En qué punto está lo compartido, en cristiano
+  function estadoMem() {
+    const S = SINCRO.leerSabe(D.sabe), hace = t => { const m = Math.round((Date.now() - t) / 60000); return m < 2 ? 'ahora mismo' : m < 90 ? `hace ${m} min` : m < 2880 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+    const n = k => D.mem.filter(m => m.by === k).length, fc = SINCRO.falta('claude', D.mem, S).length + (D.instr.trim() && S.claude.instr !== SINCRO.huella(D.instr) ? 1 : 0);
+    const fila = (ok, t) => `<div class="hl"><b style="color:${ok ? '#1f8a4c' : '#b7791f'}">${ok ? '✓' : '·'}</b><span>${t}</span></div>`;
+    return fila(S.claude.lista > 0, S.claude.lista ? `<b>Claude</b> ha contado lo que sabe de ti ${hace(S.claude.lista)}: ${n('claude')} cosas.` : '<b>Claude</b> contará lo que sabe de ti en tu próximo chat nuevo.') +
+      fila(S.gemini.lista > 0, S.gemini.lista ? `<b>Gemini</b> ha contado lo que sabe de ti ${hace(S.gemini.lista)}: ${n('gemini')} cosas.` : '<b>Gemini</b> contará lo que sabe de ti en tu próximo chat nuevo con él.') +
+      fila(!fc, fc ? `Hay ${fc === 1 ? 'una cosa' : fc + ' cosas'} que Claude aún no sabe. Se ${fc === 1 ? 'la' : 'las'} digo en tu próximo chat nuevo con él.` : 'Claude está al día.') +
+      fila(true, 'Gemini recibe todo en cada chat nuevo.');
+  }
   const whoTag = by => `<span class="who" style="background:${COLOR[by] || COLOR.tu}">${esc(NAME[by] || 'Tú')}</span>`;
   async function renderPanel() {
+    try { await pintarPanel(); } catch (e) { apuntarError('panel ' + tab, e); $('pbody').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, String(e && e.message || e).slice(0, 80)); }
+  }
+  async function pintarPanel() {
     if (!alive()) return;
     await refresh();
     const body = $('pbody');
     const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0
       ? `<div class="upd"><b>Hay una versión nueva (${esc(D.update.version)}).</b> Cierra la app y vuelve a abrirla para instalarla.${D.update.notas ? '<br>' + esc(D.update.notas) : ''}</div>` : '';
     if (tab === 'mem') {
-      const jt = (await sabeDe()).t;
       const list = D.mem.slice().reverse().filter(m => memFilter === 'all' || (m.by || 'tu') === memFilter);
       const n = k => D.mem.filter(m => (m.by || 'tu') === k).length;
       body.innerHTML = upd + `
@@ -1231,13 +1288,12 @@
         </div>
         <div class="list">${list.length ? list.map(m => editing === m.id
           ? `<div class="mi">${whoTag(m.by || 'tu')}<input id="edinp" value="${esc(m.text)}"><button class="ic" data-save="${esc(m.id)}" title="Guardar">✓</button></div>`
-          : `<div class="mi">${whoTag(m.by || 'tu')}<span class="txt">${esc(m.text)}</span><button class="ic" data-edit="${esc(m.id)}" title="Editar" aria-label="Editar">✎</button><button class="ic" data-del="${esc(m.id)}" title="Borrar" aria-label="Borrar">×</button></div>`).join('')
+          : `<div class="mi">${whoTag(m.by || 'tu')}<span class="txt">${m.k === 'i' ? '<b style="font-weight:600">Cómo responderte:</b> ' : ''}${esc(m.text)}</span><button class="ic" data-edit="${esc(m.id)}" title="Editar" aria-label="Editar">✎</button><button class="ic" data-del="${esc(m.id)}" title="Borrar" aria-label="Borrar">×</button></div>`).join('')
           : '<div class="empty">Todavía no hay nada. Las IAs guardan aquí lo que aprenden de ti, y tú puedes añadir cosas abajo o seleccionando texto en la página.</div>'}</div>
         <div class="row"><input id="newmem" placeholder="Añadir un dato sobre ti" aria-label="Nuevo dato"><button class="sec" id="addmem">Añadir</button></div>
-        <button class="pri full" id="juntar">Juntar la memoria de Claude y Gemini</button>
-        <p class="note" style="margin-top:4px">${jt.claude && jt.gemini ? 'Última vez: ' + esc(new Date(Math.min(jt.claude, jt.gemini)).toLocaleString('es-ES')) + '. ' : ''}Le pregunta a cada una qué sabe de ti, lo guarda aquí y se lo pasa a la otra. En Claude pulsas tú Enter; lo demás va solo.</p>
-        <button class="sec full" id="askmem">Pedir a ${NAME[SITE]} que guarde lo que ha aprendido en este chat</button>
-        <p class="note">Gemini recibe esta memoria al empezar cada chat. Claude la guarda en su propia memoria: cuando haya datos nuevos, la app te avisa para pasárselos.</p>`;
+        <div class="sh">Se comparte sola</div>
+        ${estadoMem()}
+        <button class="sec full" id="pedirmem">Volver a preguntarles en el próximo chat nuevo</button>`;
       body.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { memFilter = b.dataset.f; renderPanel(); });
       body.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { await PUENTE.delMem(b.dataset.del); renderPanel(); });
       body.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => { editing = b.dataset.edit; renderPanel().then(() => { const i = $('pbody').querySelector('#edinp'); if (i) { i.focus(); i.select(); } }); });
@@ -1247,13 +1303,8 @@
       const add = async () => { const i = body.querySelector('#newmem'); const v = i.value.trim(); if (!v) return; try { await PUENTE.addMem([v], 'tu'); renderPanel(); } catch (e) { toast(e.message); } };
       body.querySelector('#addmem').onclick = add;
       body.querySelector('#newmem').onkeydown = e => { if (e.key === 'Enter') add(); };
-      body.querySelector('#juntar').onclick = () => empezarJuntar('c1');
-      body.querySelector('#askmem').onclick = async () => {
-        const ed = findComposer(); if (!ed) { toast('No encuentro la caja de escribir'); return; }
-        togglePanel(false);
-        const ok = await insertText(ed, 'Antes de seguir: haz una lista de los datos duraderos sobre mí que hayas aprendido en esta conversación (mi nombre, a qué me dedico, mis gustos, mis proyectos, cómo quiero que me respondas…). Pon cada dato en una línea que empiece por «Recordar:». Si no hay ninguno nuevo, dilo.');
-        if (ok) toast(SITE === 'claude' ? 'Pulsa Enter: lo que marque con «Recordar:» se guardará solo' : 'Pulsa Enter: lo que marque con «Recordar:» se guardará solo');
-      };
+      body.querySelector('#pedirmem').onclick = async () => { await guardarSabe(x => { x.claude.lista = 0; x.gemini.lista = 0; }); await chrome.runtime.sendMessage({ type: 'buzon', ya: true }).catch(() => {}); toast('Hecho: lo contarán en tu próximo chat nuevo con cada una.', 5000); renderPanel(); };
+      chrome.runtime.sendMessage({ type: 'buzon' }).catch(() => {});
     } else if (tab === 'chats') {
       const list = Object.values(D.chats).sort((a, b) => b.t - a.t);
       body.innerHTML = upd + (list.length ? '<div class="list">' + list.map(c => `
@@ -1304,7 +1355,8 @@
       body.innerHTML = upd + `<div class="sh">Instrucciones para las dos IAs</div>
         <textarea class="ta" id="instr" placeholder="Por ejemplo: Háblame de tú, con respuestas cortas y directas.">${esc(D.instr)}</textarea>
         <div class="row"><button class="pri" id="instrsave">Guardar</button><button class="sec" id="instrcopy">Copiar</button></div>
-        <p class="note">Gemini las recibe al empezar cada chat y Claude las guarda en su memoria al pulsar «Juntar la memoria». Si además las quieres en sus propios ajustes, cópialas y pégalas en Claude (Ajustes → General → preferencias personales) y en Gemini (Instrucciones para Gemini).</p>`;
+        ${D.mem.some(m => m.k === 'i') ? '<div class="sh">Lo que ya sabe cada una</div><div class="list">' + D.mem.filter(m => m.k === 'i').map(m => `<div class="mi">${whoTag(m.by || 'tu')}<span class="txt">${esc(m.text)}</span></div>`).join('') + '</div>' : ''}
+        <p class="note">Se comparten solas: Gemini las recibe en cada chat nuevo, y Claude las guarda en su memoria la próxima vez que empieces un chat con él.</p>`;
       body.querySelector('#instrsave').onclick = async () => { await PUENTE.save({ instr: body.querySelector('#instr').value }); toast('Instrucciones guardadas'); };
       body.querySelector('#instrcopy').onclick = async () => { try { await navigator.clipboard.writeText(body.querySelector('#instr').value); toast('Copiadas'); } catch (e) { toast('No se han podido copiar'); } };
     } else {
@@ -1312,9 +1364,12 @@
       await loadSalud();
       const { gh = {} } = await chrome.storage.local.get('gh');
       const icon = { ok: '✓', aviso: '~', fallo: '✗' };
-      const hrows = salud && salud.ver === VER && Object.keys(salud.checks || {}).length
-        ? Object.entries(salud.checks).map(([k, v]) => `<div class="hl"><b style="color:${v.st === 'ok' ? '#1f8a4c' : v.st === 'aviso' ? '#b7791f' : '#d23f31'}">${icon[v.st] || '?'}</b><span>${esc(PIEZA_NOMBRE[k] || k)}${v.st === 'aviso' ? '<small>Funciona con el plan B: ' + esc(v.como) + '</small>' : v.st === 'fallo' ? '<small>No funciona. ' + (gh.token && gh.status === 'ok' ? 'Ya se ha avisado para arreglarlo.' : 'Copia el diagnóstico o activa los avisos automáticos.') + '</small>' : ''}</span></div>`).join('')
-        : '<p class="empty">Aún no se ha revisado esta página.</p>';
+      const orden = SITE === 'claude' ? ['puentes', 'recomendacion', 'modelo', 'nota', 'composer', 'send', 'user', 'ai', 'model', 'fileInput'] : ['insertar', 'enviar', 'lista', 'composer', 'send', 'user', 'ai'];
+      const hay = salud && salud.ver === VER ? salud.checks || {} : {}, claves = [...orden, ...Object.keys(hay).filter(k => !orden.includes(k))];
+      const SIN = { modelo: 'Aún no has cambiado de modelo con la app.', nota: 'Aún no ha hecho falta.', lista: 'Aún no has abierto un chat nuevo con Gemini.', recomendacion: 'Se comprueba cuando escribes.', enviar: 'Aún no ha hecho falta.', insertar: 'Aún no ha hecho falta.' };
+      const hrows = claves.map(k => { const v = hay[k]; return v
+        ? `<div class="hl"><b style="color:${v.st === 'ok' ? '#1f8a4c' : v.st === 'aviso' ? '#b7791f' : '#d23f31'}">${icon[v.st] || '?'}</b><span>${esc(PIEZA_NOMBRE[k] || k)}${v.st === 'aviso' ? '<small>Funciona con el plan B: ' + esc(v.como) + '</small>' : v.st === 'fallo' ? '<small>No funciona' + (v.como ? ': ' + esc(v.como) : '') + '. ' + (gh.token && gh.status === 'ok' ? 'Ya se ha avisado para arreglarlo.' : 'Copia el diagnóstico o activa los avisos automáticos.') + '</small>' : k === 'puentes' && v.como ? `<small>${esc(v.como)}</small>` : ''}</span></div>`
+        : `<div class="hl"><b style="color:var(--mut)">·</b><span>${esc(PIEZA_NOMBRE[k] || k)}<small>Sin comprobar todavía. ${SIN[k] || ''}</small></span></div>`; }).join('');
       const ghState = !gh.token ? 'Desactivados: falta la llave de GitHub.'
         : gh.status === 'ok' ? 'Activados.' + (gh.lastUrl ? ' Último aviso enviado: ' + esc(new Date(gh.lastAt).toLocaleString('es-ES')) + '.' : '')
         : gh.status === 'error' ? 'La llave no funciona (' + esc(gh.msg || gh.code) + '). Crea una nueva y pégala aquí.' : 'Sin probar.';
@@ -1322,7 +1377,7 @@
         <div>${hrows}</div>
         <div class="btns" style="margin-top:8px"><button class="sec" id="hrun">Revisar ahora</button><button class="sec" id="hsend">Enviar informe</button><button class="sec" id="hcopy">Copiar diagnóstico</button></div>
         <div class="sh">Avisos automáticos a GitHub</div>
-        <div class="note" style="margin-top:0">${ghState}</div>
+        <div class="note" style="margin-top:0">${ghState}${gh.estadoAt ? ' Parte de estado enviado: ' + esc(new Date(gh.estadoAt).toLocaleString('es-ES')) + '.' : ''}</div>
         <div class="row"><input id="ghrepo" value="${esc(gh.repo || PUENTE.INFORMES)}" placeholder="usuario/repositorio" spellcheck="false"></div>
         <div class="row"><input id="ghtok" type="password" placeholder="${gh.token ? 'Llave guardada (pega otra para cambiarla)' : 'Pega aquí la llave (github_pat_…)'}" autocomplete="off" spellcheck="false"></div>
         <div class="row"><button class="pri" id="ghsave">Guardar y probar</button>${gh.token ? '<button class="sec" id="ghdel">Quitar llave</button>' : ''}</div>
@@ -1335,8 +1390,8 @@
         <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
         <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Volver sola a Claude cuando se renueve su uso (en automático)</span></label>
         <div class="sh">Memoria</div>
-        <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Pasar la memoria y las instrucciones a Gemini al empezar cada chat nuevo</span></label>
-        <label class="tg"><input type="checkbox" id="capture" ${c.capture ? 'checked' : ''}><span>Guardar sola lo que cada IA marque con «Recordar:»</span></label>
+        <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Compartir sola lo que sabe de ti cada IA (memoria e instrucciones)</span></label>
+        <label class="tg"><input type="checkbox" id="capture" ${c.capture ? 'checked' : ''}><span>Guardar también lo nuevo que les cuentes en cada chat</span></label>
         <div class="sh">Tus datos</div>
         <div class="btns"><button class="sec" id="exp">Exportar copia</button><button class="sec" id="imp">Importar copia</button><button class="sec" id="wipe">Borrar la memoria</button></div>
         <div class="sh">Versión</div>
@@ -1441,6 +1496,7 @@
       if (area !== 'local') return;
       await refresh();
       if (ch.chats) paintBadges();
+      if (ch.mem || ch.instr || ch.sabe || ch.cfg || ch.projects) { if (!(prepend || (nota === null && convPath()))) prepararNota(); }
       if (!$('panel').hidden && !(ch.chats && Object.keys(ch).length === 1 && tab !== 'chats')) {
         const a = root.activeElement;
         if (!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA'))) renderPanel();
@@ -1449,7 +1505,8 @@
   } catch (e) {}
 
   let lastHref = '';
-  async function onNav() {
+  const onNav = () => alAbrir().catch(e => apuntarError('abrir página', e));
+  async function alAbrir() {
     lastHref = location.href;
     cerrarSel();
     if (SITE === 'claude') await menuCargar();
@@ -1457,9 +1514,8 @@
     await checkAwaitLink();
     if (await homeRedirect()) return;
     const got = await processPending();
-    if (!got && !await pasoJuntar()) { maybeContext(); avisoJuntar(); }
-    if (SITE === 'claude' && !isHome() && chipCerrar) hideChip();
-    limpiarFichas();
+    if (got && SITE === 'gemini') nota = null; else prepararNota();
+    tapar(true); setTimeout(() => tapar(true), 1500);
     scheduleCapture(); scheduleLog(); paintBadges(); renderBar();
     clearTimeout(healthT); healthT = setTimeout(() => runHealth(false), 8000);
   }
@@ -1474,11 +1530,11 @@
     }
   }
   const mo = new MutationObserver(muts => {
-    for (const m of muts) {
+    try { for (const m of muts) {
       if (m.type === 'characterData') scan(m.target);
       else for (const n of m.addedNodes) scan(n);
-    }
-    scheduleCapture(); scheduleLog(); paintBadges(); foldBlocks(); limpiarFichas();
+    } } catch (e) { apuntarError('mirar cambios', e); }
+    tapar(); scheduleCapture(); scheduleLog(); paintBadges();
   });
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {
@@ -1521,7 +1577,7 @@
     renderBar();
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
     scan(document.body);
-    foldBlocks();
+    tapar(true);
     await versionNotes();
     onNav();
     setInterval(() => { if (location.href !== lastHref) onNav(); }, 700);

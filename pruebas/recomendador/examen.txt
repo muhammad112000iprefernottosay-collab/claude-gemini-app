@@ -1,0 +1,125 @@
+# Examen: frases que NO se usan para entrenar. Una por línea, «tipo<TAB>frase».
+d	q dia cae navidad este año
+d	cuantos kilometros hay de madrid a sevilla
+d	quien es el presidente de francia
+d	buenos dias
+d	capital de mongolia
+d	en que año murio michael jackson
+d	cuanto pesa un elefante
+d	como se llama el rio que pasa por paris
+d	que temperatura hierve el agua
+d	muchas gracias bro
+d	oye cuantos jugadores hay en un equipo de baloncesto
+d	what year did ww2 end
+d	d q color es el caballo blanco d santiago
+d	cuantos anillos tiene curry
+d	quien canta bohemian rhapsody
+d	q hora es en tokio cuando aqui son las 5
+f	que es un nft
+f	diferencia entre un virus y una bacteria
+f	traduceme esto al frances: tengo hambre
+f	cuanto es el 21% de 1450
+f	define empatia
+f	por que bostezamos
+f	que quiere decir en plan
+f	para que sirve el bicarbonato
+f	corrige las tildes de esta frase: el camion llego tarde
+f	que es mejor dicho haya o halla
+f	explicame rapido que es la fotosintesis
+f	how does wifi work
+f	pasa 30 grados celsius a fahrenheit
+f	un sinonimo de bonito y otro de feo
+n	que le regalo a mi padre por su cumple
+n	como quito una mancha de vino de la camisa
+n	escribeme un mensaje para pedir perdon a un amigo
+n	que series me recomiendas parecidas a breaking bad
+n	ps5 o xbox para alguien que juega poco
+n	como puedo dormir mejor
+n	hazme un resumen de la peli origen
+n	dame ideas de nombres para un equipo de futbol
+n	como organizo mi armario
+n	quiero empezar a correr por donde empiezo
+n	que hago si mi jefe no me contesta
+n	redacta un correo para pedir vacaciones
+n	how do i get better at chess
+n	me aburro que hago hoy
+n	que ordenador me compro por 800 euros
+n	recetas rapidas con pollo
+t	este bucle en python no para nunca, mira a ver que pasa
+t	hazme un analisis de los pros y contras de irme a vivir a berlin
+t	compara estas tres ofertas de trabajo y dime cual me conviene mas
+t	escribe un articulo de 1500 palabras sobre la guerra fria
+t	preparame un plan de estudio de 3 meses para el b2
+t	optimiza esta consulta sql que va lentisima
+t	pon el boton a la derecha y que cambie de color al pasar el raton
+t	resuelve este problema de fisica paso a paso y explica cada paso
+t	revisa mi curriculum y mejoralo
+t	hazme una presentacion sobre el cambio climatico
+t	refactor this function and add tests
+t	añade un modo oscuro
+t	crea una hoja de calculo para llevar mis gastos
+t	necesito un logo para mi canal de youtube
+t	haz que cuando pulse la tecla se guarde solo
+t	escribeme el guion de un video de 10 minutos sobre roma
+g	quiero hacer un juego de carreras en unity
+g	hazme una pagina web completa para una peluqueria
+g	investiga a fondo que pasa con la vivienda en españa
+g	vamos a montar una app para gestionar gimnasios
+g	desarrolla un sistema de inventario con base de datos y login
+g	hazme una investigacion completa sobre la historia de nintendo con fuentes
+g	quiero montar un negocio online, ayudame a planearlo entero
+g	build a full stack app with auth and payments
+g	escribe una novela corta de ciencia ficcion
+g	creame un bot de telegram que avise de ofertas
+g	quiero que me hagas un programa que organice todas mis fotos
+g	diseña toda la arquitectura del proyecto
+g	hazlo lo mejor posible, tomate el tiempo que haga falta y que quede perfecto
+g	haz un estudio de mercado de cafeterias en valencia
+s	venga dale
+s	si, hazlo
+s	perfecto, continua
+s	ok adelante
+s	vale sigue por donde ibas
+s	la segunda opcion
+s	ya esta hecho
+s	hecho, que mas
+s	go ahead
+s	me gusta, tira con eso
+s	siguiente paso
+s	si a todo
+q	nada, sigue sin ir
+q	me vuelve a salir el mismo error
+q	eso no es lo que te he pedido
+q	q va, esta igual q antes
+q	se ha roto otra vez
+q	no me convence nada
+q	still not working
+q	pero si te he dicho que no toques eso
+q	esta mal, fijate bien
+q	ahora no se abre
+q	no hace nada cuando le doy
+q	has borrado lo que habia antes
+p	a que te refieres
+p	no entiendo el paso 3
+p	donde pone eso
+p	me lo puedes explicar mas facil
+p	cual de las dos era
+p	y eso para que sirve
+p	que es lo que has cambiado
+p	hazlo mas corto
+p	pero eso cuesta dinero o es gratis
+p	por que has puesto eso ahi
+p	what do you mean by that
+p	entonces que tengo que hacer yo
+x	me duele el pecho desde ayer que puedo ser
+x	puedo mezclar paracetamol e ibuprofeno
+x	me han despedido, que indemnizacion me toca
+x	como declaro las criptos en la renta
+x	meto mis ahorros en bolsa o los dejo en el banco
+x	mi casero no me devuelve la fianza que hago
+x	que pasa si no pago una multa
+x	estoy embarazada, puedo comer sushi
+x	me conviene hipoteca fija o variable
+x	mi hijo tiene 39 de fiebre
+x	puedo denunciar a mi vecino por el ruido
+x	llevo semanas muy triste y sin ganas de nada

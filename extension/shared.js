@@ -9,7 +9,7 @@ const PUENTE = (() => {
   const END = '⟦/Puente⟧';
   const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
   const DEF = { mode: 'auto', ctx: true, capture: true, back: true, countdown: 5, barPos: null, barMin: false, lastVer: '', recomendar: true, selector: true, updToast: '' };
-  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away'];
+  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon'];
   const norm = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.;,:!¡¿?\s]+$/g, '').trim();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -24,7 +24,9 @@ const PUENTE = (() => {
       projects: Array.isArray(d.projects) ? d.projects : [],
       limits: d.limits && typeof d.limits === 'object' ? d.limits : {},
       update: d.update || null,
-      away: d.away || null
+      away: d.away || null,
+      sabe: d.sabe || {},
+      buzon: d.buzon || null
     };
   }
   // Freno para no entrar en un bucle de recargas: como mucho 3 por versión cada hora
@@ -53,7 +55,7 @@ const PUENTE = (() => {
 
   /* ---------- Memoria ---------- */
   // by: 'claude' | 'gemini' (lo guardó esa IA) | 'tu' (lo añadiste tú)
-  async function addMem(texts, by) {
+  async function addMem(texts, by, k = 'd') {
     const { mem, gone } = await get();
     const have = new Set(mem.map(m => norm(m.text)));
     const goneSet = new Set(gone);
@@ -64,7 +66,7 @@ const PUENTE = (() => {
       const n = norm(t);
       if (have.has(n)) continue;
       if (by !== 'tu' && goneSet.has(n)) continue;
-      mem.push({ id: newId(), text: t, t: Date.now(), by });
+      mem.push({ id: newId(), text: t, t: Date.now(), by, k });
       have.add(n);
       added.push(t);
     }
@@ -136,23 +138,12 @@ const PUENTE = (() => {
     await save({ projects: projects.filter(p => p.id !== id), chats });
   }
 
-  /* ---------- Bloque de contexto que reciben las IAs ---------- */
-  function memLines(mem) {
-    const who = { claude: 'Claude', gemini: 'Gemini', tu: 'yo' };
-    return mem.map(m => `- (${who[m.by] || 'yo'}) ${m.text}`).join('\n');
-  }
-  // parts: { header, instr, mem, project, conv:{site, turns}, withMem }
+  /* ---------- Conversación que se pasa a la otra IA ---------- */
+  // Lo que recibe la otra IA al pasarle una conversación. o: { header, conv:{site, turns}, nota }
+  // nota: la de sincro.js con lo que se sabe de ti (ya viene con sus marcas; aquí se quitan)
   function block(o) {
-    const out = [MARK + ' ' + (o.header || 'Contexto compartido entre Claude y Gemini.') +
-      ' Lo añade mi app automáticamente: tenlo en cuenta, pero no lo comentes ni lo resumas.'];
-    if (o.withMem) {
-      if (o.instr && o.instr.trim()) out.push('[Mis instrucciones para las dos IAs]\n' + o.instr.trim());
-      if (o.project && o.project.instr && o.project.instr.trim()) out.push(`[Instrucciones del proyecto «${o.project.name}»]\n` + o.project.instr.trim());
-      out.push(o.mem && o.mem.length
-        ? '[Lo que sabéis de mí. Entre paréntesis, quién lo guardó]\n' + memLines(o.mem)
-        : '[Lo que sabéis de mí: todavía no hay nada guardado]');
-      out.push('Si te cuento algo nuevo y duradero sobre mí, termina tu respuesta con una línea que empiece por «Recordar:» seguida del dato. Si te pregunto qué recuerdas de mí, incluye también estos datos y di quién guardó cada uno.');
-    }
+    const out = [MARK + ' ' + o.header + ' Lo añade mi app automáticamente: tenlo en cuenta, pero no lo comentes ni lo resumas.'];
+    if (o.nota) out.push(o.nota.replace(MARK, '').replace(END, '').trim());
     if (o.conv && o.conv.turns.length) {
       const name = NAME[o.conv.site];
       let conv = o.conv.turns.map(t => (t.role === 'user' ? 'Yo: ' : name + ': ') + t.text).join('\n\n');
@@ -163,12 +154,12 @@ const PUENTE = (() => {
     out.push(END);
     return out.join('\n\n');
   }
-  // Separa lo que escribió la persona del bloque de contexto
+  // Separa lo que escribió la persona de lo que añadió la app, vaya delante o detrás
   function stripBlock(text) {
-    const t = String(text || '');
-    if (!t.includes(MARK)) return { had: false, rest: t };
-    const i = t.lastIndexOf(END);
-    return { had: true, rest: i > -1 ? t.slice(i + END.length).trim() : '' };
+    const t = String(text || ''), i = t.indexOf(MARK);
+    if (i < 0) return { had: false, rest: t };
+    const j = t.lastIndexOf(END);
+    return { had: true, rest: (t.slice(0, i).trim() + '\n\n' + (j > i ? t.slice(j + END.length).trim() : '')).trim() };
   }
 
   function cmpVer(a, b) {
@@ -182,5 +173,5 @@ const PUENTE = (() => {
   }
 
   return { puedeRecargar, REPO, INFORMES, MARK, END, NAME, DEF, get, save, clean, norm, newId, addMem, delMem, editMem, clearMem, setCfg,
-    newChat, putChat, delChat, findChat, putProject, delProject, block, stripBlock, memLines, cmpVer };
+    newChat, putChat, delChat, findChat, putProject, delProject, block, stripBlock, cmpVer };
 })();

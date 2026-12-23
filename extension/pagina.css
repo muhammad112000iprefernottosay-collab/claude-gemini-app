@@ -1,0 +1,7 @@
+/* Estilos para lo que la app añade o esconde dentro de Claude y Gemini. Los pone el navegador desde el
+   manifest: así la página no puede quitarlos, como sí podría con un <style> metido en ella. */
+.puente-badge{display:inline-flex!important;align-items:center;margin-left:6px;padding:0 5px;border-radius:999px;font:700 9.5px/16px system-ui,sans-serif!important;color:#fff!important;background:linear-gradient(90deg,#d9603b,#3d7fe0);vertical-align:middle;flex:none;letter-spacing:.2px}
+.puente-hide,[data-puente-oculto]{display:none!important}
+.puente-ctx{border:1px solid #8884;border-radius:10px;padding:6px 10px;margin:4px 0;font:13px/1.4 system-ui,sans-serif;color:inherit;background:#8881}
+.puente-ctx button{border:0;background:none;color:inherit;text-decoration:underline;font:600 13px system-ui,sans-serif;cursor:pointer;padding:0;margin-left:6px}
+.puente-ctx .q{margin-top:6px;white-space:pre-wrap}

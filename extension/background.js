@@ -1,9 +1,9 @@
 // Recuerda cuándo vuelve cada IA, avisa cuando vuelve, busca versiones nuevas en GitHub
 // y manda los informes de la revisión propia (si algo deja de funcionar) a tu repositorio privado.
-importScripts('shared.js');
+importScripts('shared.js', 'sincro.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.6.0';
+const CODIGO = '2.7.0';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
@@ -24,6 +24,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, update: await checkUpdate() });
       } else if (msg.type === 'report') {
         sendResponse(await handleReport(msg.payload, !!msg.force));
+      } else if (msg.type === 'estado') {
+        sendResponse(await estado(msg));
+      } else if (msg.type === 'buzon') {
+        sendResponse(await buzon(!!msg.ya));
       } else if (msg.type === 'formatReport') {
         sendResponse(formatReport(msg.payload));
       } else if (msg.type === 'ghSave') {
@@ -40,6 +44,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name === 'update') { checkUpdate(); flushReports(); return; }
+  if (a.name === 'buzon') { buzon(false); return; }
   if (!a.name.startsWith('reset:')) return;
   const site = a.name.slice(6);
   const { limits = {} } = await chrome.storage.local.get('limits');
@@ -83,6 +88,7 @@ async function checkUpdate() {
 
 function schedule() {
   chrome.alarms.create('update', { delayInMinutes: 1, periodInMinutes: 360 });
+  chrome.alarms.create('buzon', { delayInMinutes: 0.5, periodInMinutes: 60 });
 }
 chrome.runtime.onInstalled.addListener(async () => {
   schedule();
@@ -181,12 +187,18 @@ async function handleReport(p, force) {
   for (const k of Object.keys(reported)) if (Date.now() - reported[k] > 14 * DAY) delete reported[k];
   if (!force && reported[p.sig] && Date.now() - reported[p.sig] < 7 * DAY) return { ok: true, skipped: 'repetido' };
   const times = (st.postTimes || []).filter(t => Date.now() - t < DAY);
-  if (!force && times.length >= 4) return { ok: true, skipped: 'límite diario' };
   const rep = formatReport(p);
   const gh = st.gh || {};
+  // Con muchos avisos en un día, el resto se guarda y sale más tarde. Nunca se tira: hasta la 2.6 se
+  // tiraban en silencio y nadie se enteraba de los fallos.
+  if (!force && times.length >= 12) {
+    reported[p.sig] = Date.now();
+    await chrome.storage.local.set({ reported, informes: [{ ...rep, sig: p.sig, t: Date.now() }].concat(st.informes || []).slice(0, 12) });
+    return { ok: true, posted: false, saved: true };
+  }
   reported[p.sig] = Date.now();
   if (!gh.token || !gh.repo) {
-    const informes = [{ ...rep, sig: p.sig, t: Date.now() }].concat(st.informes || []).slice(0, 5);
+    const informes = [{ ...rep, sig: p.sig, t: Date.now() }].concat(st.informes || []).slice(0, 12);
     await chrome.storage.local.set({ reported, informes });
     return { ok: true, posted: false, saved: true };
   }
@@ -197,7 +209,7 @@ async function handleReport(p, force) {
     await chrome.storage.local.set({ reported, postTimes: times, gh: { ...gh, status: 'ok', lastUrl: res.url, lastAt: Date.now() } });
     return { ok: true, posted: true, url: res.url };
   }
-  const informes = [{ ...rep, sig: p.sig, t: Date.now() }].concat(st.informes || []).slice(0, 5);
+  const informes = [{ ...rep, sig: p.sig, t: Date.now() }].concat(st.informes || []).slice(0, 12);
   const patch = { reported, informes };
   if (res.code) patch.gh = { ...gh, status: 'error', code: res.code, msg: res.msg };
   await chrome.storage.local.set(patch);
@@ -209,8 +221,9 @@ async function flushReports() {
   const { gh = {}, informes = [] } = await chrome.storage.local.get(['gh', 'informes']);
   if (!gh.token || !gh.repo || !informes.length) return;
   const left = [];
-  for (const rep of informes.slice(0, 3)) {
+  for (const [i, rep] of informes.entries()) {
     if (Date.now() - rep.t > 7 * DAY) continue;
+    if (i >= 6) { left.push(rep); continue; }
     let r; try { r = await ghPost(gh, rep); } catch (e) { r = { ok: false }; }
     if (!r.ok) left.push(rep);
   }
@@ -239,6 +252,79 @@ async function ghSave(repo, token, remove) {
   return { ok: true, private: !!j.private };
 }
 
+const cabeceras = gh => ({ Authorization: `Bearer ${gh.token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' });
+const con = (gh, ruta, metodo = 'GET', body) => fetch(`https://api.github.com/repos/${gh.repo}${ruta}`, { method: metodo, cache: 'no-store', headers: { ...cabeceras(gh), ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+
+/* =================== El buzón: lo que Claude tiene en su memoria =================== */
+// Es un aviso de tu repositorio privado donde Claude deja su lista. Aquí solo se lee.
+let leyendo = null;
+function buzon(ya) { return leyendo || (leyendo = leerElBuzon(ya).finally(() => { leyendo = null; })); }
+async function leerElBuzon(ya) {
+  const { gh = {}, buzon: antes = {} } = await chrome.storage.local.get(['gh', 'buzon']);
+  if (!gh.token || !gh.repo) return { ok: false, msg: 'sin llave' };
+  if (!ya && antes.leido && Date.now() - antes.leido < 3 * 60 * 1000) return { ok: true, reciente: true };
+  let b = null, error = '';
+  try {
+    if (antes.n) { const r = await con(gh, '/issues/' + antes.n); if (r.ok) { const j = await r.json(); if (j.title === SINCRO.BUZON) b = j; } }
+    if (!b) { const r = await con(gh, '/issues?state=all&per_page=100&sort=updated'); if (r.ok) b = (await r.json()).find(i => i.title === SINCRO.BUZON) || null; else error = 'error ' + r.status; }
+  } catch (e) { error = 'sin conexión'; }
+  const d = b && SINCRO.leerBuzon(b.body);
+  if (b && !d) error = 'no se entiende';
+  const nuevo = { ...antes, leido: Date.now(), error, n: b ? b.number : antes.n || 0 };
+  if (d && d.t > (antes.t || 0)) {
+    const cur = await PUENTE.get(), p = SINCRO.poner(cur.mem, 'claude', d, { espejo: true, gone: cur.gone, id: PUENTE.newId });
+    const { sabe } = await chrome.storage.local.get('sabe'), x = SINCRO.leerSabe(sabe); x.claude.lista = Math.max(x.claude.lista, Math.min(d.t, Date.now()));
+    nuevo.t = d.t;
+    await PUENTE.save({ mem: p.mem, sabe: x, buzon: nuevo });
+    return { ok: true, nuevos: p.nuevos.length };
+  }
+  await PUENTE.save({ buzon: nuevo });
+  return { ok: !error, msg: error };
+}
+
+/* =================== Parte de estado =================== */
+// Un solo aviso, «[estado] …», que se va actualizando con cómo ha ido cada página, también si va bien.
+const ESTADO = '[estado] Claude + Gemini';
+let turno = Promise.resolve();
+function estado(m) { const p = turno.then(() => ponerEstado(m)); turno = p.catch(() => {}); return p; }
+async function ponerEstado(m) {
+  const { gh = {}, partes = {} } = await chrome.storage.local.get(['gh', 'partes']);
+  const k = m.site + ' · ' + m.kind, antes = partes[k];
+  const firma = x => x && JSON.stringify([x.d.ver, Object.entries(x.d.checks).map(([a, v]) => a + v.st).sort(), x.d.limpieza && [x.d.limpieza.aLaVista, x.d.limpieza.error], x.d.memoria.claude, x.d.memoria.gemini, x.d.visto.notasOk, x.d.visto.sinNota, x.d.visto.error]);
+  partes[k] = { d: m.d, caja: String(m.caja || '').slice(0, 13000), mensaje: String(m.mensaje || '').slice(0, 5000), t: Date.now() };
+  await chrome.storage.local.set({ partes });
+  if (!gh.token || !gh.repo) return { ok: false, msg: 'sin llave' };
+  if (antes && firma(antes) === firma(partes[k]) && Date.now() - (gh.estadoAt || 0) < 30 * 60 * 1000) return { ok: true, igual: true };
+  const body = textoEstado(partes);
+  try {
+    let r = null;
+    if (gh.estadoN) r = await con(gh, '/issues/' + gh.estadoN, 'PATCH', { body, state: 'open' });
+    if (!r || r.status === 404 || r.status === 410) {
+      // ¿Hay ya uno de antes (otra instalación)? Se aprovecha
+      const l = await con(gh, '/issues?state=all&per_page=100&sort=updated'), ya = l.ok ? (await l.json()).find(i => i.title === ESTADO) : null;
+      r = ya ? await con(gh, '/issues/' + ya.number, 'PATCH', { body, state: 'open' }) : await con(gh, '/issues', 'POST', { title: ESTADO, body });
+    }
+    if (!r.ok) return { ok: false, msg: 'error ' + r.status };
+    const j = await r.json(), g = (await chrome.storage.local.get('gh')).gh || gh;
+    await chrome.storage.local.set({ gh: { ...g, estadoN: j.number, estadoAt: Date.now() } });
+    return { ok: true, n: j.number };
+  } catch (e) { return { ok: false, msg: 'sin conexión' }; }
+}
+function textoEstado(partes) {
+  const V = { ok: '✓', aviso: '~', fallo: '✗' }, ks = Object.keys(partes).sort((a, b) => partes[b].t - partes[a].t), max = Math.max(...ks.map(k => partes[k].t));
+  const fecha = t => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + 'Z';
+  const out = ['<!-- estado-puente v1 -->', `Último parte: **${fecha(max)}** · app **${partes[ks[0]].d.ver}**`, ''];
+  for (const k of ks) {
+    const p = partes[k], c = Object.entries(p.d.checks || {}), L = p.d.limpieza;
+    out.push(`### ${k} · ${p.d.ver} · ${fecha(p.t)}`, c.map(([a, v]) => `${V[v.st] || '?'} ${a}${v.st !== 'ok' && v.como ? ` (${v.como})` : ''}`).join(' · ') || 'sin comprobar nada');
+    if (L) out.push(`Puentes: a la vista ${L.aLaVista}, vistos ${L.vistos}, quitados ${L.quitados}, del borrador ${L.ls + L.idb}, sin poder quitar ${L.quedan || 0}${L.error ? ', error: ' + L.error : ''}`);
+    const M = p.d.memoria, v = p.d.visto;
+    out.push(`Memoria: Claude ${M.claude}, Gemini ${M.gemini}, tuyas ${M.tu}, sin pasar a Claude ${M.sinPasar}${M.buzon ? `, buzón ${M.buzon.t ? fecha(M.buzon.t) : 'sin leer'}${M.buzon.error ? ' (' + M.buzon.error + ')' : ''}` : ''}. Notas puestas ${v.notas}, confirmadas ${v.notasOk}${v.sinNota ? ', no puesta: ' + v.sinNota : ''}${v.error ? '. ERRORES: ' + v.error : ''}`);
+    out.push('', '<details><summary>Datos y caja de escribir</summary>', '', FENCE + 'json', JSON.stringify(p.d, null, 1).split(FENCE).join("'''"), FENCE, '', FENCE, (p.caja || '(sin caja)').split(FENCE).join("'''"), FENCE, ...(p.mensaje ? ['', 'Un mensaje con archivos:', '', FENCE, p.mensaje.split(FENCE).join("'''"), FENCE] : []), '</details>', '');
+  }
+  return out.join('\n').slice(0, 64000);
+}
+
 // Al actualizarse la app con Chrome cerrado, Chrome lee el manifest nuevo pero puede seguir
 // ejecutando la copia guardada de ESTE archivo. Por eso se compara CODIGO (escrito aquí dentro)
 // con la versión del manifest: si no coinciden, esta copia es vieja y hay que recargar.
@@ -247,6 +333,13 @@ async function selfReload() {
   if (await PUENTE.puedeRecargar()) chrome.runtime.reload();
 }
 chrome.alarms.clear('selfReload'); // la usaba la 2.1.2
+// Una sola vez: la palabra suelta «informes» se coló como dato al configurar los avisos
+(async () => {
+  const { mem, hecho27 } = await chrome.storage.local.get(['mem', 'hecho27']);
+  if (hecho27) return;
+  await chrome.storage.local.set({ hecho27: true, ...(Array.isArray(mem) ? { mem: mem.filter(m => !(m.by === 'tu' && PUENTE.norm(m.text) === 'informes')) } : {}) });
+  await chrome.storage.local.remove(['juntar', 'avisoJuntar']);   // de la 2.6
+})().catch(() => {}).finally(() => setTimeout(() => buzon(false).catch(() => {}), 1200));
 // Normalmente lo pide antes la página (checkFondo en content.js), cuando ya está cargada. Esto es
 // el plan B, con espera: recargar mientras se abre una página la dejaría sin la barra.
 setTimeout(selfReload, 20000);

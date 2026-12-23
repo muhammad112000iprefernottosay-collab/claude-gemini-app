@@ -8,11 +8,16 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
 - `extension/`: extensión de Chrome que corre dentro de claude.ai y gemini.google.com.
   - `piezas.js`: **dónde se buscan las piezas de cada página** (caja de texto, botón de enviar,
     mensajes...). Cada pieza tiene una lista de formas de buscarla, de la más exacta a la más
-    general. Casi todos los arreglos se hacen aquí.
-  - `modelos.js`: `clasificar()` (qué tipo de mensaje es, solo para recomendar modelo) y el manejo del menú
-    de modelos. El modelo solo cambia cuando el usuario pulsa una casilla o la recomendación.
-  - `content.js`: la barra, el paso de una IA a otra, la memoria compartida y la **revisión propia**.
-  - `background.js`: alarmas, comprobación de versiones y **envío de informes** a GitHub.
+    general. Casi todos los arreglos se hacen aquí. También hace la «foto» de la página de los informes.
+  - `hondo.js`: mirar la página a fondo (cajas que no ocupan sitio, trozos cerrados, textos pintados con CSS).
+  - `limpieza.js`: solo en claude.ai y antes de que cargue. Quita los archivos «puente» que dejaban las
+    versiones hasta la 2.5: del borrador guardado, de la caja y de los mensajes antiguos.
+  - `sincro.js`: lo que sabe cada IA del usuario, compartido solo (textos y cuentas; se prueba con node).
+  - `recomendar.js` + `pesos.js`: qué modelo y esfuerzo recomendar. `pesos.js` lo genera
+    `pruebas/recomendador/entrenar.py`; no se edita a mano.
+  - `modelos.js`: leer y cambiar el modelo con el menú de Claude. Solo cuando el usuario lo pulsa.
+  - `content.js`: la barra, el paso de una IA a otra, las notas de la memoria y la **revisión propia**.
+  - `background.js`: alarmas, versiones, **informes**, **parte de estado** y lectura del **buzón** en GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
   y, si es mayor que la instalada, descarga el repositorio e instala la extensión nueva.
 - `version.json`, `extension/manifest.json` y la constante `CODIGO` de `extension/background.js` llevan
@@ -22,15 +27,22 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
 
 ## De dónde llegan los avisos
 
-La extensión se revisa sola en cada página: comprueba que encuentra cada pieza y que las acciones
-dan el resultado esperado (que lo escrito llega a la caja, que el mensaje se envía en Gemini, que
-el adjunto aparece en Claude). Si algo falla o solo funciona con un plan B, crea un *issue* en el
-repositorio **privado** `muhammad112000iprefernottosay-collab/claude-gemini-informes`.
+Lo primero que hay que leer es el aviso **`[estado] Claude + Gemini`** del repositorio **privado**
+`muhammad112000iprefernottosay-collab/claude-gemini-informes`. Es uno solo y se va actualizando cada vez que
+se abre una página, **también cuando todo va bien**: versión, qué funciona, si queda algún «puente» a la vista,
+cuántas notas de memoria se han puesto y confirmado, errores internos, y la caja de escribir tal como es
+de verdad. Si su fecha es vieja, la app no se ha abierto: no quiere decir que todo vaya bien. **Nunca digas al
+usuario que algo está arreglado si el parte de esa versión no lo confirma.** Ese aviso no se cierra.
+
+Además, cuando algo falla o solo funciona con un plan B, crea un *issue* aparte en el mismo repositorio.
 
 Títulos: `[fallo]`, `[aviso]` (funciona con plan B), `[posible regresión]` (funcionaba con la
 versión anterior hasta hace menos de 48 h y falla con la nueva), `[manual]` (lo envió el usuario).
 Cada informe trae una tabla de piezas, un bloque JSON con los datos y la **estructura de la página**
-(etiquetas, clases, roles, `data-testid`; sin el texto de los chats).
+(etiquetas, clases, roles, `data-testid`; sin el texto de los chats ni lo que se esté escribiendo: de los
+textos solo se copian palabras de botones y avisos).
+
+El aviso `[memoria] Lo que Claude sabe de ti` es el **buzón**: no es un fallo, ni se cierra ni se comenta.
 
 **Privacidad**: los informes no deben salir del repositorio privado. Nunca copies su contenido al
 repositorio público (ni a commits, ni a issues, ni a archivos). Al repositorio público solo van
@@ -42,8 +54,8 @@ selectores y cambios de código.
    comentar y cerrar). Clona `claude-gemini-app` con `--depth 50`.
 2. Lee los avisos abiertos:
    `gh api 'repos/muhammad112000iprefernottosay-collab/claude-gemini-informes/issues?state=open&per_page=50'`
-   (usa la API REST; GraphQL no está disponible). Si no hay ninguno, termina sin tocar nada y sin
-   avisar al usuario.
+   (usa la API REST; GraphQL no está disponible), y el parte `[estado]`. Si no hay ninguno y el parte está
+   bien, termina sin tocar nada y sin avisar al usuario.
 3. Agrupa por sitio y pieza. Ignora los que sean de versiones anteriores a la publicada si la
    publicada ya no tiene ese fallo (ciérralos con un comentario corto).
 4. **Posible regresión** (la versión más reciente rompió algo que funcionaba): vuelve atrás.
@@ -58,12 +70,14 @@ selectores y cambios de código.
    conviértela en una forma exacta.
 6. Actualiza las réplicas (`pruebas/replicas/*.html`) para que se parezcan a la página nueva en esa
    pieza, y si hace falta añade una variante en `pruebas/servidor.py`.
-7. Pasa las pruebas: `python3 -I pruebas/probar.py` desde la raíz del repositorio. Tiene que acabar
-   en `FAILS: 0`. **Si falla algo, no publiques**: arregla y repite, o deja el aviso abierto.
-   Pasa también `python3 -I pruebas/actualizar.py` (tarda unos 3 minutos; lánzalo en segundo plano):
-   instala versiones anteriores y comprueba que se actualizan enteras. También debe dar `FAILS: 0`.
-   Y `python3 -I pruebas/modelos.py` (menú de modelos; unos 2 minutos), también con `FAILS: 0`.
-   Mira también alguna captura de `/tmp/puente-capturas` para ver que la barra se ve bien.
+7. Pasa **todas** las pruebas, desde la raíz. Cada una tiene que acabar en `FAILS: 0`. **Si falla algo, no
+   publiques**: arregla y repite, o deja el aviso abierto.
+   - `bash pruebas/nombres.sh` (variables que no existen; segundos)
+   - `node pruebas/sincro.js` (memoria compartida) y `node pruebas/recomendador/medir.js` (recomendación)
+   - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 6 min)
+   - `python3 -I pruebas/probar.py`, `python3 -I pruebas/modelos.py` y `python3 -I pruebas/actualizar.py`
+     (3 a 5 minutos cada una; en segundo plano). Esta última instala versiones viejas y las actualiza.
+   Mira siempre las capturas de `/tmp/puente-capturas`: una prueba puede pasar con la pantalla vacía.
 8. Sube la versión (último número +1) en `extension/manifest.json`, en `CODIGO`
    (`extension/background.js`) y en `version.json`, **antes** de pasar las pruebas, con unas
    `notas` cortas en español sencillo. Commit con mensaje `Version X.Y.Z: <qué cambia>` y
@@ -97,12 +111,35 @@ réplica (`MENU` en `pruebas/replicas/claude.html`) como el menú real. Si salen
 familia ya conocida no hay que tocar nada: se elige la versión más alta. Una frase mal clasificada se
 arregla añadiéndola a `pruebas/frases.json` (inventada, nunca copiada de un chat del usuario).
 
-## Desde la 2.6.0
+## Los archivos «puente»
 
-- En Claude no se adjunta nada al abrir un chat. Los «puente-…» que se vean son restos de borradores
-  antiguos: `limpiarYa()` los esconde y los quita. Si aun así se ven, llega un informe con «fichas».
-  El nombre puede venir partido en varios trozos de texto: buscar siempre en el elemento, no en el nodo.
-- Memoria: `empezarJuntar()` → pasos `c1` (Claude), `g` (Gemini), `c2` (Claude). En Claude solo se
-  ESCRIBE el mensaje; lo envía el usuario. No leer la memoria por direcciones internas de Claude.
-- Recomendación: `clasificar(texto, contexto(mensajes))`. Tipos y modelos en `META` (content.js). Una
-  frase mal clasificada se añade a `pruebas/frases.json` («tipo@mensaje anterior» si depende del chat).
+Hasta la 2.5 la app adjuntaba `puente-contexto.txt` en cada chat nuevo de Claude. Ya no adjunta nada (solo
+«Conversacion con Gemini.txt», una vez, al volver de Gemini con una conversación). Los que se vean son restos.
+Se reconocen por sus letras, no por su HTML. Si el parte dice que queda alguno a la vista, mira en él cómo está
+hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueba que la prueba falla y arréglalo.
+
+## Memoria e instrucciones compartidas
+
+- **Gemini**: en cada chat nuevo, detrás del mensaje del usuario va una nota con lo que se sabe de él. Cada dos
+  semanas la nota le pide que cuente todo lo que sabe («Recordar:», «Instrucción:»).
+- **Claude**: si hay algo que no sabe, va detrás del primer mensaje de un chat nuevo, una sola vez, y le pide
+  que lo guarde en su memoria. Se escribe **en el mismo Enter del usuario**, sin retenerlo, y en una línea: un
+  salto de línea metido desde fuera hace que el editor crea que se ha pulsado Enter.
+- **De Claude a la app**: por el buzón (`[memoria] …`). Lo escribe Claude con lo que tiene en su memoria:
+  JSON con `t` (fecha ISO), `datos` e `instrucciones`, una frase por elemento, en español. Si pasan 10 días sin
+  ponerlo al día, la nota se lo pide a Claude en el chat.
+- La nota y esas líneas se esconden en la página (`tapar()`), poniendo una copia; el original no se toca.
+- No leer la memoria por direcciones internas de Claude, ni guardar en la memoria de Claude lo que venga de un
+  archivo o de GitHub: eso solo entra con un mensaje del usuario.
+
+## Recomendación de modelo
+
+`RECOMENDAR.mensaje(texto, { chat })` da un nivel de 0 a 6 (`NIVELES` en content.js: de Haiku · Bajo a
+Opus · Máximo). Parte el mensaje en frases, clasifica cada una con `pesos.js` y tiene en cuenta el chat. Para
+mejorarla: añade frases inventadas (nunca copiadas del usuario) a `pruebas/recomendador/frases_<tipo>.txt`,
+pasa `entrenar.py` y mira la nota de `medir.js`. No añadas al entrenamiento frases de `examen*.txt`.
+
+## La copia fiel de Claude
+
+`pruebas/fiel/claude.jsx` + `construir.sh` → `pruebas/replicas/claude-fiel.js`. Cuando llegue un parte con la caja
+real distinta de la copia, cambia la copia para que se parezca **antes** de arreglar nada.
