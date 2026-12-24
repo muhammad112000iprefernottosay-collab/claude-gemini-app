@@ -1,4 +1,5 @@
 ﻿# Claude + Gemini: abre la app. Antes busca en GitHub si hay una versión nueva y, si la hay, la instala sola.
+# Con la app ya abierta sigue mirando (vigilar.ps1) hasta que se cierra.
 $ErrorActionPreference = 'Stop'
 
 $Repo   = 'muhammad112000iprefernottosay-collab/claude-gemini-app'
@@ -106,20 +107,34 @@ function Reemplazar([string]$destino, [string]$origen) {
   Remove-Item -LiteralPath $vieja -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-function Actualizar([string[]]$carpetas) {
-  if (App-Abierta) { Log 'La app ya está abierta: no se actualiza ahora.'; return }
+# Con la app abierta puede que Windows no deje cambiar la carpeta entera de golpe. Entonces, archivo a archivo, y el
+# manifest el último: la extensión no se recarga hasta que lo ve cambiado.
+function Copiar-Encima([string]$destino, [string]$origen) {
+  foreach ($cosa in @(Get-ChildItem -LiteralPath $origen)) {
+    if ($cosa.Name -ne 'manifest.json') { Copy-Item -LiteralPath $cosa.FullName -Destination $destino -Recurse -Force }
+  }
+  Copy-Item -LiteralPath (Join-Path $origen 'manifest.json') -Destination $destino -Force
+}
+
+# $enMarcha: lo llama vigilar.ps1 con la app abierta. Entonces devuelve $false si había versión nueva y no se ha podido poner
+function Actualizar([string[]]$carpetas, [bool]$enMarcha) {
+  if (-not $enMarcha -and (App-Abierta)) { Log 'La app ya está abierta: no se actualiza ahora.'; return }
   try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
   } catch {}
   try {
     $remota = Invoke-RestMethod -Uri ("https://raw.githubusercontent.com/$Repo/main/version.json?t=" + [DateTime]::Now.Ticks) -TimeoutSec 8 -UseBasicParsing
-  } catch { Log ('No se ha podido consultar GitHub: ' + $_.Exception.Message); return }
+  } catch {
+    if (-not $enMarcha) { Log ('No se ha podido consultar GitHub: ' + $_.Exception.Message) }   # si no, una línea cada 10 minutos
+    return
+  }
   $vr = [string]$remota.version
   if (-not $vr) { return }
   $vl = Version-Local
   if ((Comparar $vr $vl) -le 0) { return }
 
-  Log "Actualizando de $vl a $vr"
+  if ($enMarcha) { Log "Actualizando de $vl a $vr, con la app abierta" } else { Log "Actualizando de $vl a $vr" }
+  $fallos = 0
   $tmp = Join-Path $env:TEMP ('claude-gemini-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $tmp -Force | Out-Null
   try {
@@ -136,10 +151,15 @@ function Actualizar([string[]]$carpetas) {
     $destinos = New-Object System.Collections.Generic.List[string]
     $destinos.Add($ExtDir)
     foreach ($c in $carpetas) { if ($c -and -not ($destinos -contains $c.TrimEnd('\'))) { $destinos.Add($c.TrimEnd('\')) } }
-    $fallos = 0
     foreach ($d in $destinos) {
-      try { Reemplazar $d $srcExt; Log "Extensión actualizada en $d" }
-      catch { $fallos++; Log ("No se ha podido actualizar $d : " + $_.Exception.Message) }
+      $hecho = $false
+      try { Reemplazar $d $srcExt; $hecho = $true; Log "Extensión actualizada en $d" }
+      catch { Log ("No se ha podido actualizar $d : " + $_.Exception.Message) }
+      if (-not $hecho -and $enMarcha) {
+        try { Copiar-Encima $d $srcExt; $hecho = $true; Log "Extensión actualizada archivo a archivo en $d" }
+        catch { Log ("Tampoco archivo a archivo en $d : " + $_.Exception.Message) }
+      }
+      if (-not $hecho) { $fallos++ }
     }
 
     $srcApp = Join-Path $src.FullName 'app'
@@ -153,10 +173,12 @@ function Actualizar([string[]]$carpetas) {
       Log "Actualizada a la versión $vr"
     }
   } catch {
+    $fallos++
     Log ('Error al actualizar: ' + $_.Exception.Message)
   } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   }
+  if ($enMarcha) { return ($fallos -eq 0) }
 }
 
 function Version-Extension([string]$carpeta) {
@@ -227,6 +249,8 @@ try {
     # Y otra vez justo antes de abrir Chrome, por si algo se ha quedado a medias al actualizar
     try { . (Join-Path $PSScriptRoot 'reponer.ps1') } catch { Log ('No se ha podido revisar la carpeta de la extensión: ' + $_.Exception.Message) }
     Abrir-App $chrome $perfilArg
+    # Mientras la app esté abierta, este programa se queda mirando si sale una versión nueva y la pone sin cerrarla
+    try { . (Join-Path $PSScriptRoot 'vigilar.ps1') } catch { Log ('No se puede actualizar con la app abierta: ' + $_.Exception.Message) }
     exit
   }
 

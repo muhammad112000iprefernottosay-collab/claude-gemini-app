@@ -1,1 +1,1 @@
-{"version": "2.9.1", "notas": "La app lee sola qué plan tienes en Claude y en Gemini, y el botón «IAs» habla de ese."}
+{"version": "2.10.0", "notas": "Se actualiza sola con la app abierta, sin cerrarla, y lee tu plan de Gemini sin que entres."}

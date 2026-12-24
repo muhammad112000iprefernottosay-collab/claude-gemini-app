@@ -224,8 +224,9 @@ const IAS = (() => {
     const hay = a.modelos.filter(m => !m.en || m.en.includes(plan)), no = a.modelos.filter(m => !hay.includes(m)), h = a.hoy;
     const cab = `<div class="cab"><h3><i></i>${a.nombre}</h3>${plan ? `<label class="pl">Tu plan <select data-plan="${a.id}" aria-label="Tu plan de ${a.nombre}">${Object.keys(a.planes).map(k => `<option value="${k}"${k === plan ? ' selected' : ''}>${PLAN[k]}</option>`).join('')}</select></label>` : ''}</div>
       <p class="des">${esc(segun(a.destaca, plan || 'gratis'))}</p><p class="mut">${esc(a.mas)}</p>`;
+    if (!plan && o.leyendo) return `<section class="ia" style="--ac:var(${a.color});--act:var(${a.color}t)">${cab}<p class="hoy" role="status">Estoy leyendo tu plan de ${a.nombre}. Sale aquí solo en unos segundos.</p></section>`;
     if (!plan) return `<section class="ia" style="--ac:var(${a.color});--act:var(${a.color}t)">${cab}
-      <div class="elige"><p>${o.sitio === a.id ? `No he conseguido leer tu plan de ${a.nombre}. Márcalo y te enseño lo que te da.` : `Aún no he leído tu plan de ${a.nombre}. Lo leo solo en cuanto entres en ${a.nombre}. Si quieres verlo ya, márcalo:`}</p><div class="btns">${Object.entries(a.planes).map(([k, e]) => `<button class="sec" data-elige="${a.id}|${k}">${PLAN[k]}${e ? `<small>${esc(e)}</small>` : ''}</button>`).join('')}</div></div></section>`;
+      <div class="elige"><p>${o.sitio === a.id ? `No he conseguido leer tu plan de ${a.nombre}. Márcalo y te enseño lo que te da.` : `Aún no he podido leer tu plan de ${a.nombre}. Lo leo la próxima vez que lo uses. Si quieres verlo ya, márcalo:`}</p><div class="btns">${Object.entries(a.planes).map(([k, e]) => `<button class="sec" data-elige="${a.id}|${k}">${PLAN[k]}${e ? `<small>${esc(e)}</small>` : ''}</button>`).join('')}</div></div></section>`;
     return `<section class="ia" style="--ac:var(${a.color});--act:var(${a.color}t)">${cab}
       ${h && h.en.includes(plan) && Date.now() < Date.parse(h.hasta) ? `<p class="hoy">${esc(h.t)}</p>` : ''}
       <h4>Lo que te da tu plan${plan === 'gratis' ? ' gratis' : ' ' + PLAN[plan]}</h4>${dl(a.da[plan])}

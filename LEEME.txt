@@ -41,8 +41,9 @@ CÓMO SE USA
 ACTUALIZACIONES
 ---------------
 Cada vez que abres la app, mira en GitHub si hay una versión nueva. Si la hay,
-la descarga y la instala sola antes de abrirse. Si la app ya estaba abierta,
-se instala la próxima vez que la abras (en el menú ☰ verás el aviso).
+la descarga y la instala sola antes de abrirse. Con la app abierta lo mira cada
+10 minutos y también la instala sola, en un rato en que no la estés usando: la
+página se refresca y sigues donde estabas. No hace falta cerrarla.
 
 Las versiones nuevas las sube Claude directamente a GitHub; no tienes que
 subir nada.

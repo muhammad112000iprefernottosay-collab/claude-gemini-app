@@ -402,8 +402,9 @@ async def info():
 async def planes():
     # De qué plan habla el panel de las IAs: lo lee de la página y, si no lo ve, lo marcas tú
     async with Nav() as n:
-        await n.opc(); await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); await n.pg.click(P + '#iasb'); C = P + '#iasc'; t = await n.pg.locator(C).inner_text()
-        check('Lo que te da tu plan Pro' in t and 'Aún no he leído tu plan de Gemini' in t and 'Neon' not in t, 'sin saber nada: Claude Pro, y el de Gemini dice que lo leerá al entrar')
+        await n.pon({'planOculto': {'ver': VER, 'n': 4, 't': int(time.time() * 1000), 'r': 'sin respuesta'}})      # como si no hubiera podido leerlo sola (parte «oculto»)
+        await n.opc(); await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(400); C = P + '#iasc'; t = await n.pg.locator(C).inner_text()
+        check('Lo que te da tu plan Pro' in t and 'Aún no he podido leer tu plan de Gemini' in t and 'Neon' not in t, 'sin poder leerlo: Claude Pro, y el de Gemini dice que lo leerá cuando lo uses')
         await n.pg.click(C + ' >> [data-elige="gemini|pro"]'); await n.pg.wait_for_timeout(500); t = await n.pg.locator(C).inner_text(); check('No veo' not in t and 'Neon' in t and '5 TB' in t and 'Fuera de tu plan: Carbon' in t and (await n.st('planes'))['gemini']['p'] == 'pro', 'marcas Pro y ya habla de ese plan')
         await n.pg.click(P + '[data-parte=planes]'); t = await n.pg.locator(C).inner_text(); check('Claude Max' in t and 'Google AI Pro\n' not in t and 'Google AI Plus' not in t and 'ChatGPT Plus' in t, 'en «Planes que compensan» no sale lo que ya tienes'); await n.pg.screenshot(path=CAPT + '/fiel_planes.png')
         await n.pg.click(P + '[data-parte=tuyas]'); await n.pg.select_option(C + ' >> select[data-plan=claude]', 'max'); await n.pg.wait_for_timeout(500); t = await n.pg.locator(C).inner_text(); check('Lo que te da tu plan Max' in t and 'Gasta muchísimo' in t and 'Se paga aparte' not in t, 'se puede cambiar con el desplegable'); await n.pg.click(P + '#iasx')
@@ -459,6 +460,48 @@ async def menuplan():
         await n.pg.add_init_script("window.__roto = 1;" + MENU_G % '[]'); await n.pg.goto('https://gemini.google.com/app'); await n.pg.wait_for_timeout(9000); check(await n.pg.evaluate("window.__abierto <= 3 && !document.documentElement.hasAttribute('data-puente-lee')") and not n.errs, f'si no se abre, lo deja estar {n.errs[:2]}')
         await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(3000); check('No he conseguido leer tu plan de Gemini' in await n.pg.locator(P + '#iasc').inner_text(), 'y entonces sí lo pregunta')
 
+async def oculto():
+    # Desde Claude, sin entrar en Gemini: lo abre en una ventana minimizada, lee el plan y la cierra
+    A, H, N = ['Auto', 'Picks between Helium and a lighter model'], ['Helium', 'Fast all-around help'], ['4 Neon', 'Thinks deeper than Helium']
+    def solo(js): return "if (location.hostname.startsWith('gemini')) { " + js + ' }'
+    quieta = "requestAnimationFrame = () => 0; Object.defineProperty(document, 'hidden', { get: () => true }); Object.defineProperty(document, 'visibilityState', { get: () => 'hidden' });"   # como va una ventana minimizada
+    async def gem(n): return [p for p in n.ctx.pages if 'gemini.google.com' in p.url]
+    async def intento(n): return await n.st('planOculto') or {}
+    for nom, filas, espera in [('Pro', [A, H, N], 'pro'), ('gratis', [A], 'gratis')]:
+        async with Nav() as n:
+            vistas = []; n.ctx.on('page', lambda p: vistas.append(p)); await n.ctx.add_init_script(solo(quieta + MENU_G % json.dumps(filas)))
+            await n.pon({'gh': {'repo': 'a/b', 'token': 'x', 'status': 'ok'}}); await n.pg.goto(NEW); await n.pg.wait_for_timeout(1500); await n.pg.evaluate('window.__carga = 1')
+            async def leido(): return (await n.st('planes') or {}).get('gemini')
+            p = await hasta(leido, 30); check(p and p['p'] == espera and p['de'] == 'pagina', f'{nom}: lo lee solo, sin entrar en Gemini {p}'); await n.pg.wait_for_timeout(1500)
+            check(len(vistas) == 1 and not await gem(n), f'{nom}: abre una sola ventana y la cierra ({len(vistas)})')
+            check(await n.pg.evaluate('window.__carga') == 1 and not await n.enviados() and not n.errs and n.pg.url.startswith('https://claude.ai/new'), f'{nom}: tu página ni se entera {n.errs[:2]}')
+            await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(400); t = await n.pg.locator(P + '#iasc').inner_text(); check('Lo que te da tu plan ' + ('Pro' if espera == 'pro' else 'gratis') in t.split('Gemini', 1)[1] and 'leer tu plan' not in t, f'{nom}: «IAs» ya habla de ese plan'); await n.pg.screenshot(path=CAPT + f'/fiel_oculto_{espera}.png')
+            check((await intento(n))['r'] == 'leído ' + espera, 'queda apuntado cómo ha ido'); await n.pg.reload(); await n.pg.wait_for_timeout(9000); check(len(vistas) == 1, f'{nom}: ya leído, no lo vuelve a abrir')
+            b = await n.sw.evaluate("chrome.storage.local.get(['partes', 'planOculto']).then(d => textoEstado(d.partes, d))"); check('ventana minimizada: leído ' + espera in b, 'y el parte lo cuenta')
+    async with Nav() as n:   # abres «IAs» nada más entrar
+        await n.ctx.add_init_script(solo(quieta + MENU_G % json.dumps([A, H, N]))); await n.pg.goto(NEW); await n.pg.wait_for_timeout(2200); await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(900)
+        t = await n.pg.locator(P + '#iasc').inner_text(); check('Estoy leyendo tu plan de Gemini' in t and 'márcalo' not in t, 'mientras lo lee lo dice, y no te pregunta nada'); await n.pg.screenshot(path=CAPT + '/fiel_oculto_leyendo.png')
+        async def sale(): return 'Lo que te da tu plan Pro' in (await n.pg.locator(P + '#iasc').inner_text()).split('Gemini', 1)[1]
+        check(await hasta(sale, 25), 'y sale solo, con el panel abierto')
+    async with Nav() as n:   # escribiendo: no abre nada
+        vistas = []; n.ctx.on('page', lambda p: vistas.append(p)); await n.ctx.add_init_script(solo(MENU_G % json.dumps([A, H, N]))); await n.pg.goto(NEW); await n.pg.wait_for_timeout(1500); await n.pg.click('.ProseMirror')
+        for _ in range(12): await n.pg.keyboard.type('hola '); await n.pg.wait_for_timeout(900)
+        check(not vistas, 'mientras escribes no abre nada'); await n.pg.wait_for_timeout(16000); check((await n.st('planes') or {}).get('gemini', {}).get('p') == 'pro' and (await n.pg.locator('.ProseMirror').inner_text()).count('hola') == 12, 'cuando paras, sí, y lo escrito sigue ahí')
+    async with Nav() as n:   # el menú no se abre
+        vistas = []; n.ctx.on('page', lambda p: vistas.append(p)); await n.ctx.add_init_script(solo("window.__roto = 1;" + MENU_G % '[]')); await n.pg.goto(NEW)
+        async def fin(): return (await intento(n)).get('fin')
+        check(await hasta(fin, 45) and 'no se ha podido leer' in (await intento(n))['r'] and not await gem(n), f"si no se puede, cierra la ventana y lo apunta: {(await intento(n)).get('r')}"); check(not (await n.st('planes') or {}).get('gemini'), 'sin inventarse el plan')
+        await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(1500); t = await n.pg.locator(P + '#iasc').inner_text(); check('Aún no he podido leer tu plan de Gemini' in t and len(vistas) == 1, 'entonces deja marcarlo, y no abre ventanas sin parar')
+    async with Nav() as n:   # sin sesión en Gemini
+        await n.ctx.add_init_script(solo(MENU_G % json.dumps([A]) + "addEventListener('DOMContentLoaded', () => { const a = document.createElement('a'); a.href = 'https://accounts.google.com/ServiceLogin?x=1'; a.textContent = 'Sign in'; a.style.cssText = 'position:fixed;top:5px;right:5px'; document.body.append(a); });")); await n.pg.goto(NEW)
+        check(await hasta(fin2(n), 45) and 'sin sesión' in (await intento(n))['r'] and not (await n.st('planes') or {}).get('gemini'), 'sin sesión en Gemini no dice que es gratis')
+    async with Nav() as n:   # Gemini no carga
+        await n.sw.evaluate("URLS.gemini = 'https://no-existe.example/'"); await n.pg.goto(NEW)
+        check(await hasta(fin2(n), 110) and (await intento(n))['r'] == 'sin respuesta', 'si Gemini no carga, al minuto se cierra sola'); await n.pg.wait_for_timeout(800); check(len(n.ctx.pages) == 2, f'sin dejar la ventana abierta {[p.url for p in n.ctx.pages]}')
+def fin2(n):
+    async def f(): return (await n.st('planOculto') or {}).get('fin')
+    return f
+
 async def ias():
     async with Nav() as n:
         await n.pon({'planes': {'gemini': {'p': 'pro', 'de': 'tu', 't': 1}}}); await abre(n, {}, desde='Opus 5.6', lista=TODOS + ['Opus 5.7'])
@@ -487,7 +530,7 @@ async def ias():
         t = await g.locator(P + '#iasc').inner_text(); check(t.strip().startswith('Gemini') and 'Es el que tienes puesto' not in t, 'en Gemini sale Gemini primero'); await g.screenshot(path=CAPT + '/fiel_ias_gemini.png')
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
-PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'selector': selector, 'ias': ias, 'viejos': viejos, 'info': info, 'planes': planes, 'menuplan': menuplan}
+PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'selector': selector, 'ias': ias, 'viejos': viejos, 'info': info, 'planes': planes, 'menuplan': menuplan, 'oculto': oculto}
 if __name__ == '__main__':
     os.makedirs(CAPT, exist_ok=True); os.environ['FIEL'] = '1'
     srv = probar.arrancar_servidor()

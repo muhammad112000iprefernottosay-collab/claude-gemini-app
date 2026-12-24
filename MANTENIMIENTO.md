@@ -22,6 +22,11 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   y, si es mayor que la instalada, descarga el repositorio e instala la extensión nueva. Antes, `reponer.ps1`
   deja entera la carpeta desde la que Chrome carga la extensión (si falta, la repone) y evita que dos dobles clics
   seguidos se pisen. Va dentro de un `try`: si falla, la app se abre igual.
+- **Actualizarse con la app abierta** (desde la 2.10; el usuario no quiere tener que cerrarla): `app/vigilar.ps1` se
+  queda en marcha mientras la app está abierta, mira cada 10 minutos y cambia los archivos. `mirarDisco`
+  (`background.js`) lo nota y recarga la extensión cuando `ocupado()` (`content.js`) dice que no molesta: nada escrito,
+  nada generándose, ningún panel abierto y 4 minutos sin tocar nada (1 si la ventana no está delante). Un solo
+  intento por versión; si no entra, entrará al volver a abrir. El parte pone «Última puesta al día con la app abierta: …».
 - `version.json`, `extension/manifest.json` y la constante `CODIGO` de `extension/background.js` llevan
   **el mismo número de versión**. `CODIGO` es imprescindible: así la extensión nota que Chrome sigue
   ejecutando un `background.js` viejo y se recarga sola.
@@ -95,6 +100,7 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
      (panel de la app) y `python3 -I pruebas/mirar.py --prueba`
    - `python3 -I pruebas/lanzador.py` (ejecuta los programas de `app/` en un Windows de mentira; segundos)
    - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 10 min)
+     Un trozo suelto: `python3 -I pruebas/fiel.py oculto`, o `python3 -I pruebas/actualizar.py al_vuelo`.
    - `python3 -I pruebas/probar.py`, `python3 -I pruebas/modelos.py` y `python3 -I pruebas/actualizar.py`
      (3 a 5 minutos cada una; en segundo plano). Esta última instala versiones viejas y las actualiza.
    Mira siempre las capturas de `/tmp/puente-capturas`: una prueba puede pasar con la pantalla vacía.
@@ -107,7 +113,7 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
    sencilla que leerá el usuario: `python3 -I pruebas/mirar.py --apunta "…"`.
 10. Mensaje final para el usuario (le llega como notificación): una o dos frases en español,
     sin tecnicismos. Por ejemplo: «Claude cambió el botón de enviar; ya está arreglado en la
-    versión 2.1.1 y se instalará solo la próxima vez que abras la app».
+    versión 2.1.1, que se instala sola».
 
 ## Cuándo no publicar y pedir ayuda
 
@@ -185,6 +191,9 @@ que se quitó en la 2.8 y **no hay que volver a poner**.
   - Gemini: `leerMenuPlan` abre su menú de modelos sin que se vea, lo lee y lo cierra. Lo que se puede elegir dice el plan
     (`MODOS`): Auto, gratis; Helium, Plus; Neon, Pro; Carbon, Ultra. **Si Google cambia los nombres de los modelos, hay
     que cambiar `MODOS`** además de `ias.js`. También sirve un letrero «PRO» arriba de la página.
+  - Si aún no se sabe, no se espera a que entre en Gemini: `mirarGemini` (`background.js`) lo abre en una ventana
+    minimizada, `soloPlan` (`content.js`) lee el plan y la cierra. Como mucho 4 veces por versión. El parte dice cómo
+    ha ido («Leer el plan de Gemini en una ventana minimizada: …»). Si pone que no ha podido, arréglalo con lo que traiga.
   - El parte dice de dónde ha salido («Planes: …») y trae el menú leído o, si no se pudo, la parte de arriba de la página.
 - **Cada plan** tiene su lista `da` (lo que trae) y cada modelo dice en qué planes entra (`en`).
 

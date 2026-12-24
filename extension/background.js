@@ -3,7 +3,7 @@
 importScripts('shared.js', 'sincro.js');
 
 // Tiene que ser igual que «version» en manifest.json y version.json (lo vigila pruebas/probar.py)
-const CODIGO = '2.9.1';
+const CODIGO = '2.10.0';
 
 const URLS = { claude: 'https://claude.ai/new', gemini: 'https://gemini.google.com/app' };
 const NAME = { claude: 'Claude', gemini: 'Gemini' };
@@ -28,6 +28,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(await estado(msg));
       } else if (msg.type === 'buzon') {
         sendResponse(await buzon(!!msg.ya));
+      } else if (msg.type === 'mirarGemini') {
+        sendResponse(await mirarGemini(!!msg.ya, sender));
+      } else if (msg.type === 'oculta?') {
+        sendResponse({ ok: true, oculta: await esOculta(sender) });
+      } else if (msg.type === 'ocultaFin') {
+        if (await esOculta(sender)) await cerrarOculta(msg);
+        sendResponse({ ok: true });
       } else if (msg.type === 'formatReport') {
         sendResponse(formatReport(msg.payload));
       } else if (msg.type === 'ghSave') {
@@ -45,6 +52,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 chrome.alarms.onAlarm.addListener(async a => {
   if (a.name === 'update') { checkUpdate(); flushReports(); return; }
   if (a.name === 'buzon') { buzon(false); return; }
+  if (a.name === 'disco') { mirarDisco(); return; }
+  if (a.name === 'oculta') { cerrarOculta(null); return; }
   if (!a.name.startsWith('reset:')) return;
   const site = a.name.slice(6);
   const { limits = {} } = await chrome.storage.local.get('limits');
@@ -89,6 +98,7 @@ async function checkUpdate() {
 function schedule() {
   chrome.alarms.create('update', { delayInMinutes: 1, periodInMinutes: 360 });
   chrome.alarms.create('buzon', { delayInMinutes: 0.5, periodInMinutes: 60 });
+  chrome.alarms.create('disco', { delayInMinutes: 1, periodInMinutes: 1 });
 }
 chrome.runtime.onInstalled.addListener(async () => {
   schedule();
@@ -121,6 +131,77 @@ chrome.runtime.onStartup.addListener(async () => {
     if (v) await maximizar(v.id);
   } catch (e) {}
 });
+
+/* =================== Ponerse al día sin cerrar la app =================== */
+// app/vigilar.ps1 cambia los archivos con la app abierta. Aquí se nota (Chrome sigue con la copia de antes, pero el
+// manifest se lee del disco) y se recarga la extensión cuando no molesta. Después, content.js refresca la página.
+const PAGINAS = ['https://claude.ai/*', 'https://gemini.google.com/*'];
+let mirando = false;
+async function mirarDisco() {
+  if (mirando) return;
+  mirando = true;
+  try {
+    const yo = chrome.runtime.getManifest().version, lee = f => fetch(chrome.runtime.getURL(f), { cache: 'no-store' });
+    const m = await (await lee('manifest.json')).json();
+    if (!(PUENTE.cmpVer(m.version, yo) > 0)) return;
+    // Entera: están todos los archivos que nombra y el de fondo es ya el de esa versión
+    const f = [...new Set(m.content_scripts.flatMap(c => [...(c.js || []), ...(c.css || [])]))];
+    for (const x of f) if (!(await lee(x)).ok) return;
+    if (!(await (await lee(m.background.service_worker)).text()).includes(`CODIGO = '${m.version}'`)) return;
+    const { caliente } = await chrome.storage.local.get('caliente');
+    if (caliente && caliente.a === m.version && caliente.de === yo) return;   // ya se intentó y no entró: entrará al volver a abrir
+    if ((await chrome.storage.session.get('oculta')).oculta) return;
+    for (const t of await chrome.tabs.query({ url: PAGINAS })) {
+      if (t.audible || t.status === 'loading') return;
+      const r = await chrome.tabs.sendMessage(t.id, { type: 'ocupado' }).catch(() => null);
+      if (r && r.ocupado) return;
+    }
+    if (!(await PUENTE.puedeRecargar())) return;
+    await chrome.storage.local.set({ caliente: { de: yo, a: m.version, t: Date.now() } });
+    chrome.runtime.reload();
+  } catch (e) {} finally { mirando = false; }
+}
+
+/* =================== Leer el plan de Gemini sin que entres =================== */
+// Si aún no se sabe, se abre Gemini en una ventana minimizada, content.js lee ahí el plan (soloPlan) y se cierra.
+// Solo hasta que se sabe: después se repasa cuando el usuario entra en Gemini.
+let abriendo = null;
+async function esOculta(sender) {
+  if (abriendo) await abriendo.catch(() => {});
+  const { oculta } = await chrome.storage.session.get('oculta');
+  return !!(oculta && sender.tab && sender.tab.id === oculta.tab);
+}
+async function mirarGemini(ya, sender) {
+  const { planes = {}, planOculto: antes = {} } = await chrome.storage.local.get(['planes', 'planOculto']), g = planes.gemini || {};
+  if (g.p && g.de !== 'quiza') return { ok: false, msg: 'ya se sabe' };
+  if (abriendo || (await chrome.storage.session.get('oculta')).oculta) return { ok: true, msg: 'en ello' };
+  const n = antes.ver === CODIGO ? antes.n || 0 : 0;
+  if (n >= 4 || (antes.ver === CODIGO && Date.now() - antes.t < (ya ? 10 * 60 * 1000 : 12 * 3600 * 1000))) return { ok: false, msg: 'ya se ha intentado' };
+  abriendo = (async () => {
+    await chrome.storage.local.set({ planOculto: { ver: CODIGO, n: n + 1, t: Date.now(), r: 'abriendo' } });
+    const v = sender && sender.tab ? await chrome.windows.get(sender.tab.windowId).catch(() => null) : null;
+    const w = await chrome.windows.create({ url: URLS.gemini, type: 'popup', state: 'minimized' });
+    await chrome.storage.session.set({ oculta: { tab: w.tabs[0].id } });
+    chrome.alarms.create('oculta', { delayInMinutes: 1 });
+    // Por si Windows le ha quitado el sitio a la ventana de la app: solo se le devuelve si lo tenía
+    if (v && v.focused) await chrome.windows.update(v.id, { focused: true }).catch(() => {});
+  })();
+  try { await abriendo; return { ok: true }; }
+  catch (e) { await finOculto('no se ha podido abrir: ' + String(e && e.message || e).slice(0, 80)); return { ok: false, msg: 'no se ha podido abrir' }; }
+  finally { abriendo = null; }
+}
+async function finOculto(r, cab) {
+  const { planOculto = {} } = await chrome.storage.local.get('planOculto');
+  await chrome.storage.local.set({ planOculto: { ...planOculto, r, cab: String(cab || '').slice(0, 3000), fin: Date.now() } });
+}
+async function cerrarOculta(m) {   // m: lo que ha visto la página; null si no ha contestado a tiempo
+  const { oculta } = await chrome.storage.session.get('oculta');
+  chrome.alarms.clear('oculta');
+  if (!oculta) return;
+  await finOculto(m ? (m.p ? 'leído ' + m.p : 'no se ha podido leer (' + (m.msg || '?') + ')') : 'sin respuesta', m && !m.p ? m.cab : '');
+  await chrome.storage.session.remove('oculta');
+  await chrome.tabs.remove(oculta.tab).catch(() => {});
+}
 
 /* =================== Informes de la revisión propia =================== */
 // Se mandan como «issue» a un repositorio PRIVADO tuyo con una llave que solo permite crear
@@ -303,14 +384,14 @@ const ESTADO = '[estado] Claude + Gemini';
 let turno = Promise.resolve();
 function estado(m) { const p = turno.then(() => ponerEstado(m)); turno = p.catch(() => {}); return p; }
 async function ponerEstado(m) {
-  const { gh = {}, partes = {} } = await chrome.storage.local.get(['gh', 'partes']);
+  const { gh = {}, partes = {}, caliente, planOculto } = await chrome.storage.local.get(['gh', 'partes', 'caliente', 'planOculto']);
   const k = m.site + ' · ' + m.kind, antes = partes[k];
   const firma = x => x && JSON.stringify([x.d.ver, Object.entries(x.d.checks).map(([a, v]) => a + v.st).sort(), x.d.limpieza && [x.d.limpieza.aLaVista, x.d.limpieza.error], x.d.memoria.claude, x.d.memoria.gemini, x.d.visto.notasOk, x.d.visto.sinNota, x.d.visto.error, x.d.visto.lista, x.d.visto.menu, (x.d.menu || {}).con, x.menu, Object.entries(x.d.planes || {}).map(([a, v]) => a + v.p + v.de)]);
   partes[k] = { d: m.d, caja: String(m.caja || '').slice(0, 13000), mensaje: String(m.mensaje || '').slice(0, 5000), menu: String(m.menu || '').slice(0, 9000), cab: String(m.cab || '').slice(0, 3000), t: Date.now() };
   await chrome.storage.local.set({ partes });
   if (!gh.token || !gh.repo) return { ok: false, msg: 'sin llave' };
   if (antes && firma(antes) === firma(partes[k]) && Date.now() - (gh.estadoAt || 0) < 30 * 60 * 1000) return { ok: true, igual: true };
-  const body = textoEstado(partes);
+  const body = textoEstado(partes, { caliente, planOculto });
   try {
     let r = null;
     if (gh.estadoN) r = await con(gh, '/issues/' + gh.estadoN, 'PATCH', { body, state: 'open' });
@@ -325,11 +406,13 @@ async function ponerEstado(m) {
     return { ok: true, n: j.number };
   } catch (e) { return { ok: false, msg: 'sin conexión' }; }
 }
-function textoEstado(partes) {
+function textoEstado(partes, { caliente: K, planOculto: O } = {}) {
   const V = { ok: '✓', aviso: '~', fallo: '✗' }, ks = Object.keys(partes).sort((a, b) => partes[b].t - partes[a].t), max = Math.max(...ks.map(k => partes[k].t));
   const fecha = t => new Date(t).toISOString().slice(0, 16).replace('T', ' ') + 'Z';
   const conMenu = ks.find(k => partes[k].menu);   // una vez basta: el aviso tiene un tope de tamaño
   const out = ['<!-- estado-puente v1 -->', `Último parte: **${fecha(max)}** · app **${partes[ks[0]].d.ver}**`, ''];
+  if (K) out.push(`Última puesta al día con la app abierta: de la ${K.de} a la ${K.a}, ${fecha(K.t)}`, '');
+  if (O) out.push(`Leer el plan de Gemini en una ventana minimizada: ${O.r}, ${O.n} ${O.n === 1 ? 'vez' : 'veces'} con la ${O.ver}, ${fecha(O.fin || O.t)}`, '', ...(O.cab ? [FENCE, O.cab.split(FENCE).join("'''"), FENCE, ''] : []));
   for (const k of ks) {
     const p = partes[k], c = Object.entries(p.d.checks || {}), L = p.d.limpieza;
     out.push(`### ${k} · ${p.d.ver} · ${fecha(p.t)}`, c.map(([a, v]) => `${V[v.st] || '?'} ${a}${v.st !== 'ok' && v.como ? ` (${v.como})` : ''}`).join(' · ') || 'sin comprobar nada');
@@ -351,6 +434,7 @@ async function selfReload() {
   if (await PUENTE.puedeRecargar()) chrome.runtime.reload();
 }
 chrome.alarms.clear('selfReload'); // la usaba la 2.1.2
+chrome.alarms.get('disco').then(a => { if (!a) schedule(); }).catch(() => {});
 // Una sola vez: la palabra suelta «informes» se coló como dato al configurar los avisos
 (async () => {
   const { mem, hecho27 } = await chrome.storage.local.get(['mem', 'hecho27']);

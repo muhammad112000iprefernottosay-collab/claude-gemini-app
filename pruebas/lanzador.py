@@ -1,4 +1,4 @@
-# Pruebas del programa que abre la app en Windows (app/lanzador.ps1 y app/reponer.ps1), ejecutándolos de verdad con el
+# Pruebas del programa que abre la app en Windows (app/lanzador.ps1, app/reponer.ps1 y app/vigilar.ps1), ejecutándolos de verdad con el
 # PowerShell pequeño de ps.py sobre un disco de mentira. Uso:  python3 -I pruebas/lanzador.py     Termina con «FAILS: 0».
 import io, json, os, shutil, subprocess, sys, tempfile, zipfile
 AQUI = os.path.dirname(os.path.abspath(__file__)); RAIZ = os.path.dirname(AQUI); sys.path.insert(0, AQUI)
@@ -24,7 +24,7 @@ class PC:
     """Un Windows con la app instalada y Chrome cargando la extensión desde Descargas."""
     def __init__(s, inst=RAIZ, publicada=RAIZ, cargada=BAJ, internet=True, mutex=None, prefs=()):
         s.d = tempfile.mkdtemp(); s.abierta, s.aperturas, s.publicada = [], [], publicada
-        s.m = ps.Mundo(s.d, s.red, s.chrome, lambda: s.abierta, mutex); s.internet = internet
+        s.m = ps.Mundo(s.d, s.red, s.chrome, lambda: s.abierta, mutex); s.internet = internet; s.m.dormir = lambda seg: s.cierra()      # al ponerse a vigilar, se cierra la app
         for d in ('extension', 'app'): shutil.copytree(f'{inst}/{d}', s.r(BASE + '\\' + d))
         shutil.copy(f'{inst}/version.json', s.r(BASE + r'\version.json')); os.makedirs(s.r(r'C:\Users\yo\AppData\Local\Temp')); os.makedirs(s.r(BASE + r'\perfil\Default'))
         os.makedirs(s.r(r'C:\Program Files\Google\Chrome\Application')); open(s.r(r'C:\Program Files\Google\Chrome\Application\chrome.exe'), 'w').close()
@@ -50,7 +50,7 @@ class PC:
         try: return json.load(open(s.r(p) + '/manifest.json', encoding='utf-8'))['version']
         except OSError: return None
     def abre(s):
-        s.abierta = []; s.aperturas = []; s.m.avisos.clear(); i = ps.PS(s.m)
+        s.abierta = []; s.aperturas = []; s.m.cogidos.clear(); s.m.avisos.clear(); i = ps.PS(s.m)
         try: i.ejecuta(BASE + r'\app\lanzador.ps1')
         except ps.Salir: pass
         return s
@@ -93,9 +93,34 @@ if __name__ == '__main__':
     p.m.mutex[:] = [False, acaba]; p.abre(); check(len(p.aperturas) == 1 and p.ver(BAJ) == '2.8.1' and 'Ya se estaba abriendo' in p.registro(), 'dos dobles clics: el segundo espera al primero, no toca nada y no abre otra ventana')
     p.m.mutex[:] = [False, False]; p.abre(); check(p.bien('si el primero se queda colgado') == [BAJ] and p.ver(BAJ) == NUEVA, 'el segundo acaba abriendo la app')
     p.m.mutex[:] = ['abandonado']; p.abre(); check(p.bien('si el anterior se cerró a la fuerza') == [BAJ], 'se abre normal')
+    # Sale una versión nueva con la app abierta: se pone sin cerrarla
+    def vigila(p, pasos):   # pasos: qué pasa en cada rato que el programa duerme; al acabarse, se cierra la app
+        p.siestas = []
+        def dormir(seg):
+            p.siestas.append((seg, dict(p.m.cogidos)))
+            if len(p.siestas) > len(pasos): p.cierra()
+            elif pasos[len(p.siestas) - 1]: pasos[len(p.siestas) - 1]()
+        p.m.dormir = dormir; return p.abre()
+    def con_nuevo(**k):     # la 2.8.1 instalada, pero con el lanzador de ahora y sin nada publicado todavía
+        p = PC(vieja, publicada=vieja, **k); shutil.copytree(f'{RAIZ}/app', p.r(BASE + r'\app'), dirs_exist_ok=True); return p
+    def sale(p): return lambda: setattr(p, 'publicada', RAIZ)
+    p = con_nuevo(); vigila(p, [None, None, sale(p), None, None]); check(p.bien('sale una versión con la app abierta') == [BAJ] and p.ver(BAJ) == p.ver(BASE + r'\extension') == NUEVA, 'se pone en las dos carpetas sin cerrarla')
+    reg = p.registro(); check(reg.count('con la app abierta') == 1 and [x for x, _ in p.siestas] == [60, 600, 600, 600, 600, 600], f'una sola vez, mirando cada 10 minutos {[x for x, _ in p.siestas]}')
+    check(all(not c.get('ClaudeGeminiLanzador') and c.get('ClaudeGeminiVigila') == 1 for _, c in p.siestas), 'mientras espera no tiene cogido el turno: se puede volver a pulsar el icono')
+    p.abre(); check(p.bien('al volver a abrir') == [BAJ] and p.registro() == reg, 'ya está puesta y no toca nada')
+    p = con_nuevo(); vigila(p, [sale(p), lambda: p.m.bloqueadas.add(p.r(BAJ) + '/inexistente')]); check(p.ver(BAJ) == NUEVA, 'se pone en la primera vuelta')
+    p = con_nuevo()
+    def usa(): p.publicada = RAIZ; p.m.bloqueadas.add(p.r(BAJ) + '/content.js')
+    vigila(p, [usa, lambda: p.m.bloqueadas.clear(), None]); check([x for x, _ in p.siestas] == [60, 3600, 600, 600] and p.ver(BAJ) == NUEVA and p.entera(BAJ), f'con un archivo en uso no se rompe nada, y lo vuelve a intentar en una hora {[x for x, _ in p.siestas]}')
+    p = con_nuevo()
+    def fija(): p.publicada = RAIZ; p.m.fijas = {p.r(BAJ)}
+    p.m.fijas = set(); vigila(p, [fija, None]); check(p.ver(BAJ) == NUEVA and p.entera(BAJ) and 'archivo a archivo en ' + BAJ in p.registro() and [x for x, _ in p.siestas] == [60, 600, 600], 'si no se puede cambiar la carpeta entera, archivo a archivo')
+    p = con_nuevo(); vigila(p, [lambda: setattr(p, 'internet', False), None, lambda: (setattr(p, 'internet', True), sale(p)()), None]); check(p.ver(BAJ) == NUEVA and 'consultar GitHub' not in p.registro(), 'si se va internet, espera a que vuelva y no llena el registro')
+    p = con_nuevo(); sale(p)(); p.publicada = vieja; p.m.mutex[:] = [True, True, False]; vigila(p, [sale(p)]); check(p.ver(BAJ) == '2.8.1', 'si otro lanzador está trabajando, no se meten los dos')
+    p = con_nuevo(); os.remove(p.r(BASE + r'\app\vigilar.ps1')); p.abre(); check(p.bien('sin vigilar.ps1') == [BAJ] and 'No se puede actualizar con la app abierta' in p.registro(), 'se abre igual')
     # La primera vez, recién instalada
     p = PC(cargada=None); p.abre(); check(len(p.aperturas) == 1 and 'chrome://extensions' in p.aperturas[0][0] and len(p.m.avisos) == 1 and 'Primera vez' in p.m.avisos[0], 'recién instalada: enseña los pasos para activar la extensión, como siempre')
-    for f in ('lanzador', 'reponer', 'instalar', 'desinstalar'):
+    for f in ('lanzador', 'reponer', 'vigilar', 'instalar', 'desinstalar'):
         b = open(f'{RAIZ}/app/{f}.ps1', 'rb').read(); check(b.startswith(b'\xef\xbb\xbf') and b.count(b'\n') == b.count(b'\r\n'), f'{f}.ps1: guardado como lo necesita Windows (acentos y saltos de línea)')
         ps.Lector(b.decode('utf-8-sig')).programa()
     print('\nFAILS:', len(fails)); [print(' -', x) for x in fails]; sys.exit(1 if fails else 0)

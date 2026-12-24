@@ -24,7 +24,7 @@ class Ref:
 class ListaNet:
     def __init__(s): s.l = []
 class Mutex:
-    def __init__(s, w): s.w = w
+    def __init__(s, w, n): s.w, s.n = w, n
 VACIO = object()                          # sin salida
 
 # ---------------------------------------------------------------- leer el programa
@@ -266,6 +266,7 @@ class Mundo:
         m.raiz, m.red, m.chrome, m.abierta, m.mutex, m.avisos = raiz, red, chrome, abierta, mutex or [], avisos if avisos is not None else []
         m.env = {'localappdata': 'C:\\Users\\yo\\AppData\\Local', 'temp': 'C:\\Users\\yo\\AppData\\Local\\Temp', 'programfiles': 'C:\\Program Files', 'programfiles(x86)': 'C:\\Program Files (x86)', 'windir': 'C:\\Windows', **(env or {})}
         m.respuestas, m.bloqueadas, m.arrancado = [], set(), []
+        m.cogidos, m.dormir = {}, None      # cuántas veces está cogido cada turno · qué pasa mientras el programa duerme
     def r(m, p):
         p = str(p)
         if not re.match(r'^[A-Za-z]:\\', p): raise PSError(f'Ruta sin disco: {p}')
@@ -462,10 +463,14 @@ class PS:
             if l == 'contains': return a[0] in o.l
             if l == 'toarray': return list(o.l)
         if isinstance(o, Mutex) and l == 'waitone':
-            r = s.m.mutex.pop(0) if s.m.mutex else True
+            r = s.m.mutex.pop(0) if s.m.mutex and o.n == 'ClaudeGeminiLanzador' else True
             if callable(r): r = r()
-            if r == 'abandonado': raise PSError('The wait completed due to an abandoned mutex.')
+            if r == 'abandonado': s.m.cogidos[o.n] = s.m.cogidos.get(o.n, 0) + 1; raise PSError('The wait completed due to an abandoned mutex.')
+            if r: s.m.cogidos[o.n] = s.m.cogidos.get(o.n, 0) + 1
             return r
+        if isinstance(o, Mutex) and l == 'releasemutex':
+            if not s.m.cogidos.get(o.n): raise PSError('Object synchronization method was called from an unsynchronized block of code.')
+            s.m.cogidos[o.n] -= 1; return VACIO
         if isinstance(o, datetime) and l == 'tostring': return o.isoformat()
         if isinstance(o, Obj) and l == 'tostring': return texto(o)
         raise RuntimeError(f'método que no conozco: {type(o).__name__}.{n}')
@@ -572,6 +577,9 @@ class PS:
     def o_foreach_object(s, pos, par, e): return [y for _, o in s.cada(pos[0], e or []) for y in o]
     def o_select_object(s, pos, par, e): return (e or [])[:par.get('first', None)]
     def o_out_null(s, pos, par, e): return []
+    def o_start_sleep(s, pos, par, e):
+        if not s.m.dormir: raise RuntimeError('Start-Sleep sin nada que lo acabe')
+        s.m.dormir(numero(par['seconds']))
     def libre(s, r):
         if any(x == r or x.startswith(r + os.sep) or r.startswith(x + os.sep) for x in s.m.bloqueadas): raise PSError(f'The process cannot access the file {s.m.w(r)} because it is being used by another process.')
     def o_remove_item(s, pos, par, e):
@@ -594,6 +602,7 @@ class PS:
         b = os.path.join(os.path.dirname(a), n)
         if not os.path.exists(a): raise PSError(f'Cannot rename because item at {s.m.w(a)} does not exist.')
         if os.path.exists(b): raise PSError('Cannot create a file when that file already exists.')
+        if a in getattr(s.m, 'fijas', ()): raise PSError('Access to the path is denied.')      # se puede escribir dentro, pero no cambiarle el nombre
         s.libre(a); os.rename(a, b)
     def o_new_item(s, pos, par, e):
         r = s.m.r(s.ruta(pos, par))
@@ -612,7 +621,7 @@ class PS:
         if t.startswith('system.collections.generic.list['): return ListaNet()
         if t == 'system.threading.mutex':
             if not (isinstance(pos[1], list) and pos[1][0] is False and isinstance(pos[1][1], str)): raise PSError('Mutex: parámetros')
-            return Mutex(s.m)
+            return Mutex(s.m, pos[1][1])
         raise RuntimeError('New-Object que no conozco: ' + t)
     def o_invoke_restmethod(s, pos, par, e): return aobj(json.loads(s.m.red(par['uri']).decode('utf-8-sig')))
     def o_invoke_webrequest(s, pos, par, e): open(s.m.r(par['outfile']), 'wb').write(s.m.red(par['uri']))

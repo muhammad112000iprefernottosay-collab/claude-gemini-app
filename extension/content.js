@@ -30,6 +30,8 @@
   const KEY_RE = /limit|límite/i;
 
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  let ultimoGesto = Date.now();   // la última vez que has tocado algo
+  for (const t of ['keydown', 'pointerdown', 'pointermove', 'wheel']) addEventListener(t, e => { if (e.isTrusted) ultimoGesto = Date.now(); }, { capture: true, passive: true });
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const alive = () => { try { return !!chrome.runtime?.id; } catch (e) { return false; } };
   // «hoy a las 10:55», «ayer a las 10:55», «el lunes a las 10:55»
@@ -740,9 +742,11 @@
     return hay.size ? MODOS.find(([p]) => hay.has(p))[0] : '';
   }
   // Abre ese menú sin que se vea (pagina.css lo hace transparente), lo lee y lo cierra. Nunca mientras escribes
+  // Sin iniciar sesión también sale el menú, pero solo con Auto: no dice nada de tu plan
+  const sinSesion = () => [...document.querySelectorAll('a[href*="accounts.google.com/ServiceLogin"], a[href*="accounts.google.com/v3/signin"], a[href*="accounts.google.com/signin"]')].some(visible);
   async function leerMenuPlan() {
     const b = botonModo(), ed = findComposer();
-    if (leyendoPlan || planIntentos > 2 || !b || !visible(b) || b.disabled || b.getAttribute('aria-expanded') === 'true' || generating() || !ed || composerText(ed) || Date.now() - ultimaTecla < 2500) return '';
+    if (leyendoPlan || planIntentos > 2 || sinSesion() || !b || !visible(b) || b.disabled || b.getAttribute('aria-expanded') === 'true' || generating() || !ed || composerText(ed) || Date.now() - ultimaTecla < 2500) return '';
     leyendoPlan = true; planIntentos++; const foco = document.activeElement; let p = '', antes = null;
     document.documentElement.setAttribute('data-puente-lee', '');
     try {
@@ -762,8 +766,31 @@
   }
   // Y si el menú lo abres tú, se aprovecha para mirarlo
   if (SITE === 'gemini') setInterval(() => { if (!leyendoPlan && alive() && D && !privado() && botonModo()?.getAttribute('aria-expanded') === 'true') { const p = leerModos(); if (p) aplicarPlan({ p, de: 'pagina' }).catch(() => {}); } }, 700);
+  // Desde Claude, si aún no se sabe el de Gemini: que lo lea la parte de fondo, sin que tengas que entrar (soloPlan)
+  let pidiendoPlan = false;
+  async function pedirPlanGemini(ya) {
+    if (SITE !== 'claude' || !alive() || !D || pidiendoPlan || (D.planes.gemini && D.planes.gemini.de !== 'quiza')) return;
+    if (!ya) for (let i = 0; i < 200 && (generating() || Date.now() - ultimoGesto < 4000); i++) await sleep(3000);   // sin pisarte mientras escribes
+    let r = null; try { r = await chrome.runtime.sendMessage({ type: 'mirarGemini', ya: !!ya }); } catch (e) {}
+    pidiendoPlan = !!(r && r.ok); if (!pidiendoPlan) return;
+    if (!$('ias').hidden) pintarIas();
+    setTimeout(() => { if (pidiendoPlan) { pidiendoPlan = false; if (!$('ias').hidden) pintarIas(); } }, 75000);
+  }
+  // Esta página está en la ventana minimizada que ha abierto la app: solo lee el plan y avisa para que la cierren
+  async function soloPlan() {
+    let p = '', msg = 'no sale la caja de escribir';
+    await refresh();
+    for (let i = 0; i < 60 && !(botonModo() && findComposer()); i++) await sleep(500);
+    if (sinSesion()) msg = 'sin sesión en Gemini';
+    else if (!botonModo()) msg = 'no sale el botón del modelo';
+    else { msg = 'el menú no dice nada'; for (let i = 0; i < 3 && !p; i++) { await sleep(1500); p = await leerMenuPlan(); } }
+    if (!p) { const v = verPlan(); if (v && v.de === 'pagina') p = v.p; }
+    if (p) await ponerPlan('gemini', p, 'pagina', p);
+    await chrome.runtime.sendMessage({ type: 'ocultaFin', p, msg: msg + ', ' + innerWidth + 'x' + innerHeight, cab: planFoto || cabecera() });
+  }
   async function mirarPlan() {
     if (!alive() || !D || privado()) return;
+    pedirPlanGemini(false).catch(() => {});
     let v = verPlan(); const ya = D.planes[SITE] || {};
     if (SITE === 'gemini' && (!v || v.de === 'quiza') && (!ya.p || ya.de === 'quiza' || (ya.de === 'pagina' && Date.now() - ya.t > 7 * 864e5))) {
       const p = await leerMenuPlan();
@@ -789,7 +816,7 @@
   let iasParte = 'tuyas';
   function pintarIas() {
     for (const x of $('iast').children) x.classList.toggle('on', x.dataset.parte === iasParte);
-    try { $('iasc').innerHTML = IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: menuVisto.modelos, planes: D ? D.planes : {} }); }
+    try { $('iasc').innerHTML = IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: menuVisto.modelos, planes: D ? D.planes : {}, leyendo: pidiendoPlan }); }
     catch (e) { apuntarError('panel IAs', e); $('iasc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'IAs: ' + String(e && e.message || e).slice(0, 80)); }
   }
   // El plan se puede cambiar a mano, con el desplegable o con los botones de «no veo tu plan»
@@ -799,7 +826,7 @@
     const p = $('ias'); p.hidden = !(si === undefined ? p.hidden : si); $('iasb').setAttribute('aria-expanded', String(!p.hidden));
     if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden) ed.focus(); return; }
     $('panel').hidden = true; abrirInfo(false); cerrarSel(); pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
-    if (SITE === 'gemini' && !(D.planes.gemini || {}).p) mirarPlan().catch(() => {});
+    if (SITE === 'gemini' && !(D.planes.gemini || {}).p) mirarPlan().catch(() => {}); else pedirPlanGemini(true).catch(() => {});
   }
   $('iasb').onclick = () => abrirIas();
   $('iasx').onclick = () => abrirIas(false);
@@ -810,7 +837,7 @@
   function estadoInfo() {
     const S = SINCRO.leerSabe(D.sabe), cosas = k => (n => (n === 1 ? 'una cosa' : n + ' cosas'))(D.mem.filter(m => m.by === k).length), fc = SINCRO.falta('claude', D.mem, S).length, out = [];
     const nueva = D.update && PUENTE.cmpVer(D.update.version, VER) > 0;
-    out.push(nueva ? [0, `Tienes la versión ${VER} y ya hay otra, la ${D.update.version}. Cierra la app y ábrela otra vez.`] : [1, `Tienes la última versión, la ${VER}.`]);
+    out.push(nueva ? [0, `Tienes la versión ${VER} y ya hay otra, la ${D.update.version}. Se instala sola, no tienes que hacer nada.`] : [1, `Tienes la última versión, la ${VER}.`]);
     const malas = salud && salud.ver === VER ? Object.entries(salud.checks || {}).filter(([, v]) => v.st === 'fallo').map(([k]) => PIEZA_NOMBRE[k] || k) : [];
     out.push(malas.length ? [2, `En ${NAME[SITE]} algo no va: ${malas.join(', ')}. ${D.ghOk ? 'Ya se ha avisado para arreglarlo.' : ''}`] : [1, `En ${NAME[SITE]} funciona todo lo que he podido comprobar.`]);
     for (const k of ['claude', 'gemini']) if (!available(k)) out.push([0, `${NAME[k]} está sin uso${D.limits[k].resetAt && !D.limits[k].guess ? ' hasta ' + hhmm(D.limits[k].resetAt) : ''}.`]);
@@ -1450,7 +1477,7 @@
     await refresh();
     const body = $('pbody');
     const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0
-      ? `<div class="upd"><b>Hay una versión nueva (${esc(D.update.version)}).</b> Cierra la app y vuelve a abrirla para instalarla.${D.update.notas ? '<br>' + esc(D.update.notas) : ''}</div>` : '';
+      ? `<div class="upd"><b>Hay una versión nueva (${esc(D.update.version)}).</b> Se instala sola, no tienes que hacer nada.${D.update.notas ? '<br>' + esc(D.update.notas) : ''}</div>` : '';
     if (tab === 'mem') {
       const list = D.mem.slice().reverse().filter(m => memFilter === 'all' || (m.by || 'tu') === memFilter);
       const n = k => D.mem.filter(m => (m.by || 'tu') === k).length;
@@ -1618,7 +1645,7 @@
         try {
           const r = await chrome.runtime.sendMessage({ type: 'checkUpdate' });
           if (!r || !r.update) toast('No he podido comprobarlo ahora.');
-          else if (PUENTE.cmpVer(r.update.version, VER) > 0) toast(`Hay una versión nueva (${r.update.version}). Cierra la app y vuelve a abrirla.`, 7000);
+          else if (PUENTE.cmpVer(r.update.version, VER) > 0) toast(`Hay una versión nueva (${r.update.version}). Se instala sola, no tienes que hacer nada.`, 7000);
           else toast('Tienes la última versión.');
         } catch (e) { toast('No he podido comprobarlo ahora.'); }
         renderPanel();
@@ -1672,12 +1699,16 @@
 
   /* =================== Arranque y cambios de página =================== */
   try {
-    chrome.runtime.onMessage.addListener(m => { if (m && m.type === 'togglePanel') togglePanel(); });
+    chrome.runtime.onMessage.addListener((m, s, contesta) => {
+      if (m && m.type === 'togglePanel') togglePanel();
+      if (m && m.type === 'ocupado') contesta({ ocupado: ocupado() });
+    });
     chrome.storage.onChanged.addListener(async (ch, area) => {
       if (area !== 'local') return;
       await refresh();
       if (ch.chats) paintBadges();
       if (!$('info').hidden && !root.activeElement?.closest('#infoc button')) pintarInfo();
+      if (pidiendoPlan && ((ch.planes && (D.planes.gemini || {}).p) || (ch.planOculto && (ch.planOculto.newValue || {}).fin))) { pidiendoPlan = false; if (!$('ias').hidden) pintarIas(); mandarEstado(); }
       if (ch.mem || ch.instr || ch.sabe || ch.cfg || ch.projects) { if (!prepend) prepararNota(); }
       if (!$('panel').hidden && !(ch.chats && Object.keys(ch).length === 1 && tab !== 'chats')) {
         const a = root.activeElement;
@@ -1709,10 +1740,6 @@
       toast(`App actualizada a la versión ${VER}.${u && u.version === VER && u.notas ? ' ' + u.notas : ''}`, 9000);
     })();
     if (c.lastVer !== VER) await PUENTE.setCfg({ lastVer: VER });
-    if (D.update && PUENTE.cmpVer(D.update.version, VER) > 0 && c.updToast !== D.update.version) {
-      setTimeout(() => toast(`Hay una versión nueva (${D.update.version}). Cierra la app y vuelve a abrirla para instalarla.`, 8000), 6500);
-      await PUENTE.setCfg({ updToast: D.update.version });
-    }
   }
   const mo = new MutationObserver(muts => {
     try { for (const m of muts) {
@@ -1721,6 +1748,16 @@
     } } catch (e) { apuntarError('mirar cambios', e); }
     tapar(); scheduleCapture(); scheduleLog(); paintBadges();
   });
+  // ¿Molestaría recargar ahora? Se pregunta cuando hay una versión nueva ya puesta en el disco (mirarDisco en background.js):
+  // con algo a medias, un panel abierto o tú usando la app, se espera
+  function ocupado() {
+    const ed = findComposer(), z = PIEZAS.zona(), a = document.activeElement, quieto = Date.now() - ultimoGesto;
+    if (generating() || composerText(ed) || MODELOS.ocupado || leyendoPlan || prepend || quieto < (document.hasFocus() && !document.hidden ? 4 : 1) * 60000) return 'en uso';
+    if (z && z.querySelector('img[src^="blob:"], [data-testid*="thumbnail"], [data-testid*="attachment"], [data-testid*="file-preview"], uploader-file-preview')) return 'archivos';
+    if (a && a !== ed && !host.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) return 'escribiendo';
+    if ([...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(visible) || [...document.querySelectorAll('audio, video')].some(m => !m.paused)) return 'abierto';
+    return ['panel', 'ias', 'info', 'banner', 'sel'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
+  }
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {
     let r = null;
@@ -1755,6 +1792,7 @@
     location.reload();
   }, 500);
   (async () => {
+    if (SITE === 'gemini') { let r = null; try { r = await chrome.runtime.sendMessage({ type: 'oculta?' }); } catch (e) {} if (r && r.oculta) return soloPlan(); }
     checkFondo();
     await loadSalud();
     await refresh();

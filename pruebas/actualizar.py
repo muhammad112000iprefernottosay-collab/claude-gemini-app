@@ -133,6 +133,40 @@ def abierto(vieja):
     t = pagina(c); time.sleep(5); check(c.ev(t, BARRA) is True, 'la app abierta sigue con su barra'); c.close()
     c = abrir(ud); t = pagina(c); time.sleep(13); check(c.ev(t, BARRA) is True and fondo(c, uid, CODIGO) == NUEVA, 'al volver a abrir, la nueva'); c.close(); shutil.rmtree(w, ignore_errors=True)
 
+def al_vuelo():
+    # Sale una versión con la app abierta (app/vigilar.ps1 cambia los archivos): se recarga sola, sin cerrar nada, cuando no molesta.
+    # Aquí van más cortos los tiempos de espera (4 minutos sin tocar nada y mirar una vez por minuto). Con REAL=1, los de verdad
+    print('-- versión nueva con la app abierta'); real = os.environ.get('REAL'); esp = 420 if real else 25
+    def copia(ver):
+        d = tempfile.mkdtemp() + '/ext'; shutil.copytree(RAIZ + '/extension', d)
+        for f, l in {'manifest.json': [(NUEVA, ver)], 'background.js': [(NUEVA, ver)] + ([] if real else [("'disco', { delayInMinutes: 1, periodInMinutes: 1 }", "'disco', { delayInMinutes: .05, periodInMinutes: .05 }")]), 'content.js': [] if real else [('? 4 : 1) * 60000', '? 4 : 1) * 1000')]}.items():
+            s = open(f'{d}/{f}', encoding='utf-8').read()
+            for a, b in l: assert a in s, a; s = s.replace(a, b)
+            open(f'{d}/{f}', 'w', encoding='utf-8').write(s)
+        return d
+    def hasta(f, s):
+        t = time.time()
+        while time.time() - t < s:
+            if f(): return round(time.time() - t)
+            time.sleep(1)
+    A, B, D = copia(NUEVA), copia('9.0.0'), copia('9.1.0'); w, ud, x, uid, c = instala(A)
+    fondo(c, uid, "chrome.storage.local.set({planes:{claude:{p:'pro',de:'pagina',t:Date.now()},gemini:{p:'pro',de:'pagina',t:Date.now()}}})")
+    t = [y for y in c.targets() if y['type'] == 'page' and 'claude.ai/chat' in y['url']][0]['targetId']; caja = "document.querySelector('[contenteditable=true]').innerText"
+    def pon(d): shutil.rmtree(x); shutil.copytree(d, x)
+    try:
+        c.ev(t, "window.__carga = 1"); c.ev(t, caja + " = 'texto a medias'"); pon(B); time.sleep(esp)
+        check(fondo(c, uid, CODIGO) == NUEVA and c.ev(t, caja) == 'texto a medias' and c.ev(t, 'window.__carga') == 1, 'con algo escrito, espera y no toca nada')
+        c.ev(t, caja + " = ''"); s = hasta(lambda: c.ev(t, 'window.__carga') != 1 and c.ev(t, BARRA) is True, esp)
+        check(s is not None and fondo(c, uid, CODIGO) == '9.0.0', f'al vaciarla se pone al día sola y refresca la página ({s} s)')
+        check('claude.ai/chat/abc' in str(c.ev(t, 'location.href')), 'sigues en el mismo chat')
+        g = fondo(c, uid, "chrome.storage.local.get(['gh','mem','caliente','recargas'])"); check(g['gh']['token'] == 'llave-de-prueba' and len(g['mem']) == 1 and g['caliente']['de'] == NUEVA and g['caliente']['a'] == '9.0.0', 'con la llave y la memoria de siempre')
+        c.ev(t, "window.__carga = 2"); time.sleep(12); check(c.ev(t, 'window.__carga') == 2 and fondo(c, uid, "chrome.storage.local.get('recargas').then(d => d.recargas.t.length)") <= 2, 'una sola vez: no se queda recargando')
+        # a medio copiar: el manifest ya es el nuevo pero falta lo demás
+        shutil.copy(D + '/manifest.json', x); time.sleep(12 if not real else 90); check(fondo(c, uid, CODIGO) == '9.0.0' and c.ev(t, 'window.__carga') == 2, 'con los archivos a medio copiar, no se recarga')
+        pon(D); s = hasta(lambda: c.ev(t, 'window.__carga') != 2 and c.ev(t, BARRA) is True, esp); check(s is not None and fondo(c, uid, CODIGO) == '9.1.0', f'cuando están todos, sí ({s} s)')
+        c.close(); c = abrir(ud); t = pagina(c); time.sleep(5); check(fondo(c, uid, CODIGO) == '9.1.0' and c.ev(t, BARRA) is True, 'al volver a abrir sigue la nueva')
+    finally: c.close(); shutil.rmtree(w, ignore_errors=True)
+
 def de_git(commit):
     d = tempfile.mkdtemp()
     a = subprocess.run(['git', '-C', RAIZ, 'archive', commit, 'extension'], check=True, capture_output=True).stdout
@@ -141,7 +175,8 @@ def de_git(commit):
 if __name__ == '__main__':
     srv = probar.arrancar_servidor()
     try:
-        sin_carpeta(); abierto(de_git('993219b'))
+        if sys.argv[1:] == ['al_vuelo']: al_vuelo(); print('\nFAILS:', len(fails)); sys.exit(1 if fails else 0)
+        sin_carpeta(); abierto(de_git('993219b')); al_vuelo()
         caso('desde 2.8.1', de_git('993219b'), RAIZ + '/extension', NUEVA)
         caso('desde 2.7.0', de_git('ca0f8fa'), RAIZ + '/extension', NUEVA, restos=True)
         caso('desde 2.6.0', de_git('70c2cd0'), RAIZ + '/extension', NUEVA, puentes=True)

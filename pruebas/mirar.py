@@ -22,6 +22,7 @@ def revisar(avisos, publicada, datos_ias):
     else:
         b = est['body'] or ''; m = re.search(r'Último parte: \*\*(\S+) (\S+?)Z?\*\* · app \*\*([\d.]+)', b)
         if m: saber.append(f'Último parte: {m[1]} {m[2]}Z, app {m[3]} (publicada {publicada}).' + (' Aún no se ha abierto con la publicada: nada de lo nuevo está confirmado.' if ver(m[3]) < ver(publicada) else ''))
+        for x in re.findall(r'^(?:Última puesta al día con la app abierta|Leer el plan de Gemini en una ventana minimizada): .*', b, flags=re.M): saber.append(x)
         for t in re.split(r'^### ', b, flags=re.M)[1:]:
             l = t.split('\n'); nom = l[0].strip(); v = re.search(r'· ([\d.]+) ·', l[0])
             if v and ver(v[1]) < ver(publicada): continue        # de una versión ya sustituida

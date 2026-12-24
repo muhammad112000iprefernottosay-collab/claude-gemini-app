@@ -16,7 +16,7 @@ const INFO = (() => {
   const SOLA = [
     ['Que las dos te conozcan', 'Lo que Claude sabe de ti se lo cuenta a Gemini, y al revés. Va detrás de tus mensajes: aquí no se ve, pero en el móvil sí.'],
     ['Seguir cuando se acaba el uso', 'Continúas en la otra IA con la misma conversación. Cuando Claude se renueva, vuelve.'],
-    ['Ponerse al día', 'Cada vez que la abres busca si hay una versión nueva y la instala.'],
+    ['Ponerse al día', 'Busca versiones nuevas al abrirse y cada 10 minutos, y las instala sola. Si la tienes abierta, espera a que no la estés usando.'],
     ['Vigilarse', 'En cada página comprueba que todo funcione. Si algo falla avisa en tu GitHub privado, y Claude lo mira en su revisión de cada día.']
   ];
   const TRUCOS = [
