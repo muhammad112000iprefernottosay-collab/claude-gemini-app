@@ -57,7 +57,7 @@ def fijar(ud, uid, ruta):
     json.dump(d, open(f, 'w'))
 
 def fondo(c, uid, js):
-    for _ in range(20):
+    for _ in range(160 if os.environ.get('REAL') else 20):      # con los tiempos de verdad se duerme, y despierta una vez por minuto
         t = [t for t in c.targets() if t['type'] == 'service_worker' and uid in t['url']]
         if t: return c.ev(t[0]['targetId'], js)
         time.sleep(.5)
@@ -136,7 +136,7 @@ def abierto(vieja):
 def al_vuelo():
     # Sale una versión con la app abierta (app/vigilar.ps1 cambia los archivos): se recarga sola, sin cerrar nada, cuando no molesta.
     # Aquí van más cortos los tiempos de espera (4 minutos sin tocar nada y mirar una vez por minuto). Con REAL=1, los de verdad
-    print('-- versión nueva con la app abierta'); real = os.environ.get('REAL'); esp = 420 if real else 25
+    print('-- versión nueva con la app abierta'); real = os.environ.get('REAL'); esp = 300 if real else 25
     def copia(ver):
         d = tempfile.mkdtemp() + '/ext'; shutil.copytree(RAIZ + '/extension', d)
         for f, l in {'manifest.json': [(NUEVA, ver)], 'background.js': [(NUEVA, ver)] + ([] if real else [("'disco', { delayInMinutes: 1, periodInMinutes: 1 }", "'disco', { delayInMinutes: .05, periodInMinutes: .05 }")]), 'content.js': [] if real else [('? 4 : 1) * 60000', '? 4 : 1) * 1000')]}.items():
