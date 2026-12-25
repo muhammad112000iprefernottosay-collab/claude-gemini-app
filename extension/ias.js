@@ -53,7 +53,7 @@ const IAS = (() => {
         { fam: 'haiku', ver: '5.5', nota: 34, para: 'Preguntas rápidas y datos sueltos. Es el más veloz.', gasto: 'Gasta poco' },
         { fam: 'fable', ver: '5.2', nota: 62, en: DE_PAGO, para: 'Lo más difícil, si Opus no llega. En la nota no supera a Opus 5.6.', gasto: { pro: 'Se paga aparte, con créditos', max: 'Gasta muchísimo', ultra: 'Gasta muchísimo' } }
       ],
-      pie: 'Los anteriores siguen en el selector. Lo normal es usar el último de cada familia.',
+      pie: 'Los anteriores siguen en el menú de Claude. Lo normal es usar el último de cada familia.',
       listas: [{
         titulo: 'Esfuerzo: cuánto piensa antes de contestar',
         filas: [

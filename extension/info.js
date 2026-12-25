@@ -20,7 +20,6 @@ const INFO = (() => {
     ['Vigilarse', 'En cada página comprueba que todo funcione. Si algo falla avisa en tu GitHub privado, y Claude lo mira en su revisión de cada día.']
   ];
   const TRUCOS = [
-    ['Modelo y esfuerzo de una vez', 'En Claude, pulsa el nombre del modelo, junto a la caja de escribir. Salen todos y marcas el que quieras.'],
     ['Que recuerden algo', 'Selecciona un texto de la página y pulsa «Guardar en la memoria». Lo sabrán las dos.'],
     ['Un proyecto en las dos', 'Abre el proyecto y entra en ☰, Proyectos, Enlazar.'],
     ['Una copia de seguridad', 'En ☰, Ajustes, «Exportar copia» guardas tu memoria y tus ajustes en un archivo.']

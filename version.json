@@ -1,1 +1,1 @@
-{"version": "2.10.1", "notas": "Ya no avisa por error de que falta el botón de enviar si escribes mientras la IA responde, y los avisos sobre el esfuerzo de Claude traen más datos para poder arreglarlo."}
+{"version": "2.11.0", "notas": "El modelo y el esfuerzo de Claude se cambian con su menú de siempre: se quita el selector de la app."}

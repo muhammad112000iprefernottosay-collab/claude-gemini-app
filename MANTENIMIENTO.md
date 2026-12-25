@@ -13,7 +13,7 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   - `limpieza.js`: solo en claude.ai y antes de que cargue. Quita los archivos «puente» que dejaban las
     versiones hasta la 2.5: del borrador guardado, de la caja y de los mensajes antiguos.
   - `sincro.js`: lo que sabe cada IA del usuario, compartido solo (textos y cuentas; se prueba con node).
-  - `modelos.js`: leer y cambiar el modelo con el menú de Claude. Solo cuando el usuario lo pulsa.
+  - `modelos.js`: solo lee qué modelo está puesto en Claude. No lo cambia.
   - `ias.js`: datos y HTML del panel «Qué IA usar para qué» (botón «IAs» de la barra).
   - `info.js`: textos y HTML del panel «Qué hace esta app» (botón «Info»).
   - `content.js`: la barra, el paso de una IA a otra, las notas de la memoria y la **revisión propia**.
@@ -101,7 +101,7 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
    - `python3 -I pruebas/lanzador.py` (ejecuta los programas de `app/` en un Windows de mentira; segundos)
    - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 10 min)
      Un trozo suelto: `python3 -I pruebas/fiel.py oculto`, o `python3 -I pruebas/actualizar.py al_vuelo`.
-   - `python3 -I pruebas/probar.py`, `python3 -I pruebas/modelos.py` y `python3 -I pruebas/actualizar.py`
+   - `python3 -I pruebas/probar.py` y `python3 -I pruebas/actualizar.py`
      (3 a 5 minutos cada una; en segundo plano). Esta última instala versiones viejas y las actualiza.
    Mira siempre las capturas de `/tmp/puente-capturas`: una prueba puede pasar con la pantalla vacía.
 8. Sube la versión (último número +1) en `extension/manifest.json`, en `CODIGO`
@@ -130,22 +130,11 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
   Sin excepciones: no se retiene el Enter ni se pulsa «enviar» en Claude.
 - Nunca pongas llaves, contraseñas ni datos del usuario en el repositorio.
 
-## Avisos de «cambiar modelo y esfuerzo»
+## El modelo y el esfuerzo: con el menú de la página
 
-El informe empieza con los **PASOS** que dio la app y el **MENÚ DE CLAUDE** entero, tal como estaba en el momento
-del fallo. El parte `[estado]` lleva además, desde la 2.8, «El menú de modelos de Claude» cada vez que la app lee la
-lista, también si todo va bien. Compáralo con `MenuModelo` en `pruebas/fiel/claude.jsx`, pon la copia como el menú
-real, comprueba que la prueba falla y arregla `modelos.js` (`itemsModelo`, `itemsNivel`, `verModelos`, `verNiveles`).
-
-- Las filas se reconocen por `data-model-id`; el texto es el plan B.
-- Desde la 2.10.1 el menú del aviso es el de ese mismo intento (antes podía ser el de una lectura anterior) y detrás va la
-  **CAJA DE ESCRIBIR**, por si el esfuerzo se elige en otro botón, fuera del menú (sospecha en las páginas `/code/…`).
-- El menú se puede dibujar por partes: nunca des algo por perdido sin esperar a que esté entero (`entero`, `quieto`).
-- «Al cambiar de modelo, X: Claude lo enseña apagado en su menú» o «Claude pregunta algo antes de ponerlo» **no son
-  fallos de la app**. En el plan Pro, Fable se paga aparte con créditos: la app nunca acepta esa ventana por él.
-- Fallo del 23-12-2026 (2.7.0, «no encuentro fable 5.2 en el menú»): el aviso traía el menú cortado, así que la causa
-  no se pudo confirmar en la página real. La 2.8 arregla la más probable (se rendía con el menú a medio dibujar). Si en
-  un parte de la 2.8 o posterior `modelo` sale con ✓ tras poner un Fable, está confirmado.
+Desde la 2.11 la app **no** cambia el modelo ni el esfuerzo de Claude, ni pone nada encima de su menú: el usuario pidió
+dejarlo como el original (25-12-2026). No vuelvas a poner el selector rápido, tampoco para arreglar un aviso viejo de
+«cambiar modelo y esfuerzo». `modelos.js` solo lee cuál está puesto, para el panel «IAs».
 
 ## Los archivos «puente»
 
