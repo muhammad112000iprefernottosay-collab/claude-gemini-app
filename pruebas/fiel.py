@@ -244,6 +244,7 @@ async def original():
         await n.pg.keyboard.press('Escape'); await n.pg.click(P + '#menu'); await n.pg.click(P + '[data-tab=cfg]'); await n.pg.wait_for_timeout(500)
         check('Cuando se acaba el uso' in (t := await n.pg.locator(P + '#panel').inner_text()) and 'Selector' not in t and not n.errs, f'ni rastro en los ajustes {n.errs[:2]}'); await n.pg.screenshot(path=CAPT + '/fiel_original.png')
 
+VIEJO_G = "localStorage.setItem('conv:/app/g124', JSON.stringify([['u', 'Hola, gracias por la ruta'], ['a', 'De nada.'], ['u', 'Otra pregunta'], ['a', 'Dime.']]))"
 async def viejos():
     # Lo que Claude no sabe va con el próximo mensaje, también en un chat ya empezado. Antes solo iba en los nuevos
     ahora = int(time.time() * 1000); al = lambda q: {'ids': [], 'instr': '', 'lista': q}
