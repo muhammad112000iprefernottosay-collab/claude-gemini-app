@@ -26,21 +26,16 @@ ok(['opus', 'sonnet', 'haiku', 'fable'].every(f => I.TUYAS[0].modelos.filter(m =
 const nota = n => { const [f, v] = n.toLowerCase().split(' '); const m = I.TUYAS.flatMap(a => a.modelos).find(x => (x.nombre || '').toLowerCase() === f || (x.fam === f && x.ver === v)); return m && m.nota; };
 const fable = I.TUYAS[0].modelos.find(m => m.fam === 'fable'), opus = I.TUYAS[0].modelos.find(m => m.fam === 'opus');
 ok(!/no supera a/.test(fable.para) || (fable.nota <= opus.nota && fable.para.includes('Opus ' + opus.ver)), 'lo que se dice de Fable cuadra con las notas');
-for (const x of I.PLANES) { const m = x.porque.match(/(\w+), que saca la misma nota que (\w+ [\d.]+)/); if (m) ok(nota(m[1]) === nota(m[2]) && nota(m[1]) > 0, `${x.nombre}: ${m[1]} y ${m[2]} tienen de verdad la misma nota`); }
-// Planes que compensan
-const euros = t => +(t.match(/([\d]+(?:,\d+)?) €/) || [])[1]?.replace(',', '.');
-ok(I.PLANES.length >= 3 && I.PLANES.every(x => x.nombre && euros(x.precio) > 0 && x.para && x.porque && x.ojo && /^[\w.-]+\.\w+\/[\w/]*$/.test(x.web)), 'cada plan: precio en euros, para qué, por qué, lo malo y dirección');
-for (const x of I.PLANES.filter(y => y.ia === 'gemini')) ok(x.precio.startsWith(I.TUYAS[1].planes[x.plan]), `${x.nombre}: el mismo precio en las dos partes`);
-const pr = n => euros(I.PLANES.find(x => x.nombre === n).precio); ok(Math.round(pr('Claude Max') / pr('Google AI Pro')) === 5, 'lo de «cinco veces menos» cuadra con los precios');
-const pl = (c, g) => { const h = I.html('planes', { planes: { ...(c && { claude: { p: c } }), ...(g && { gemini: { p: g } }) } }); return [...h.matchAll(/<h3>([^<]+)/g)].map(m => m[1]).join(); };
-ok(pl('pro', '') === 'Google AI Pro,Claude Max,Google AI Plus,ChatGPT Plus' && pl('pro', 'pro') === 'Claude Max,ChatGPT Plus' && pl('max', 'plus') === 'Google AI Pro,ChatGPT Plus' && pl('ultra', 'ultra') === 'ChatGPT Plus', 'no te recomienda lo que ya tienes');
 ok(/Estoy leyendo tu plan de Gemini/.test(I.html('tuyas', { leyendo: true })) && !/data-elige/.test(I.html('tuyas', { leyendo: true })) && !/Estoy leyendo/.test(I.html('tuyas', { leyendo: true, planes: { gemini: { p: 'pro', de: 'pagina' } } })), 'mientras se lee el plan lo dice y no pregunta');
 ok(/Aún no he podido leer tu plan de Gemini/.test(I.html('tuyas', { planes: { gemini: { p: 'gratis', de: 'quiza' } } })), 'si el plan solo se supone, lo pregunta');
-ok(/Google AI Pro/.test(I.consejo('pro', '')) && /márcalo/.test(I.consejo('pro', '')) && !/márcalo/.test(I.consejo('pro', 'plus')) && /Claude Max/.test(I.consejo('pro', 'pro')) && /No te hace falta/.test(I.consejo('max', 'pro')), 'el consejo cambia según lo que tengas');
+ok(!('PLANES' in I) && !('consejo' in I) && !/data-parte="planes"|Planes que compensan/.test(I.html('tuyas') + I.html('otras')), 'los planes ya no están aquí: tienen su panel (planes.js)');
 ok(I.OTRAS.length >= 4 && I.OTRAS.every(x => x.nombre && x.para && x.porque && x.ojo && /^[\w.-]+\.\w+$/.test(x.web)), 'las otras: para qué, por qué, lo malo y dirección');
+ok(I.OTRAS.every(x => x.rec), 'cada una dice si te la recomiendo gratis o con un plan');
+const ot = texto(I.html('otras')); ok(I.OTRAS.every(x => ot.includes(x.rec === 'gratis' ? (x.como || 'Te la recomiendo gratis.') : 'Te la recomiendo con ' + x.rec)), 'y se ve en el panel');
+ok(/ChatGPT Plus, 23 € al mes/.test(ot) && /solo si haces muchas imágenes/.test(ot), 'el plan de pago de ChatGPT, con su precio y cuándo');
 const gratis = I.OTRAS.filter(x => x.nota != null && x.de !== 'el de pago');
 ok(!/la que mejor razona/.test((I.OTRAS.find(x => x.nombre === 'DeepSeek') || {}).porque || '') || gratis.every(x => x.nombre === 'DeepSeek' || x.nota < I.OTRAS.find(y => y.nombre === 'DeepSeek').nota), '«la que mejor razona» cuadra con las notas');
-const h = I.html('tuyas', { puesto: { fam: 'opus', ver: '5.6' }, modelos: ['Opus 5.6', 'Opus 5.7'] }), g = I.html('otras') + I.html('planes');
+const h = I.html('tuyas', { puesto: { fam: 'opus', ver: '5.6' }, modelos: ['Opus 5.6', 'Opus 5.7'] }), g = I.html('otras');
 ok((h.match(/Es el que tienes puesto/g) || []).length === 1 && /Opus 5\.7<\/b><small>Nuevo/.test(h), 'marca el modelo puesto y enseña los que aún no tienen ficha');
 ok(!/undefined|NaN|null|\[object/.test(h + g), 'sin huecos');
 ok(I.faltan(['Opus 5.6', 'Fable', 'Opus 3', 'Haiku 5.5']).length === 0 && I.faltan(['Sonnet 6', 'Mythos 5']).join() === 'Sonnet 6,Mythos 5', 'sabe qué modelos no tienen ficha');

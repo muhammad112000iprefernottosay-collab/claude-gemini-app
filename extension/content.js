@@ -59,7 +59,11 @@
     [hidden]{display:none!important}
     .bar{position:fixed;top:8px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:999px;box-shadow:0 4px 18px #00000024;padding:3px 4px;user-select:none}
     .bar.moved{transform:none}
+    .bar{max-width:calc(100vw - 16px)}
+    @media (max-width:620px){.bar{flex-wrap:wrap;justify-content:center;border-radius:18px}.bar .mode{padding:3px 7px}.bar .s{padding:4px 8px}}
     @media (max-width:450px){.bar .grip,.bar #min{display:none}}
+    .w.con-lado .bar:not(.moved){left:calc((100vw - var(--lado, 0px)) / 2);max-width:calc(100vw - var(--lado, 0px) - 16px);flex-wrap:wrap;justify-content:center;border-radius:18px}
+    @media (max-width:760px){.w.con-lado .bar:not(.moved){left:50%;max-width:calc(100vw - 16px)}}
     .grip{cursor:grab;color:var(--mut);padding:0 3px 0 6px;font-size:12px;letter-spacing:-2px}
     .seg{display:flex;background:var(--soft);border-radius:999px;padding:2px}
     .s{border:0;background:none;border-radius:999px;padding:4px 11px;font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--mut)}
@@ -130,6 +134,7 @@
     ${IAS.css}
     ${INFO.css}
     ${PLUGINS.css}
+    ${PLANESIA.css}
   </style>
   <div class="w">
     <div class="bar" id="bar" hidden>
@@ -140,6 +145,7 @@
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
       <button class="mode" id="iasb" title="En qué destaca cada IA y qué plan te compensa" aria-expanded="false">IAs</button>
+      <button class="mode" id="planb" title="Qué plan de Claude y de Gemini te conviene" aria-expanded="false">Planes</button>
       <button class="mode" id="plugb" title="Qué se le puede añadir a cada IA y qué te recomiendo" aria-expanded="false">Plugins</button>
       <button class="mode" id="infob" title="Qué hace esta app y para qué es cada botón" aria-expanded="false">Info</button>
       <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
@@ -160,8 +166,12 @@
     </div>
     <div class="panel ias" id="ias" hidden role="dialog" aria-label="Qué IA usar para qué">
       <div class="ph"><b>Qué IA usar para qué</b><button class="x" id="iasx" aria-label="Cerrar">×</button></div>
-      <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="planes">Planes que compensan</button><button class="tb" data-parte="otras">Otras IAs</button></div>
+      <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="otras">Otras IAs</button></div>
       <div class="body" id="iasc" tabindex="-1"></div>
+    </div>
+    <div class="panel ias plan" id="plan" hidden role="dialog" aria-label="Planes">
+      <div class="ph"><b>Planes de Claude y Gemini</b><button class="x" id="planx" aria-label="Cerrar">×</button></div>
+      <div class="body" id="planc" tabindex="-1"></div>
     </div>
     <div class="panel ias plug" id="plug" hidden role="dialog" aria-label="Plugins">
       <div class="ph"><b>Plugins</b><button class="x" id="plugx" aria-label="Cerrar">×</button></div>
@@ -186,7 +196,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
   }
   function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
-  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info')); stopKeys($('plug'));
+  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info')); stopKeys($('plug')); stopKeys($('plan'));
 
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
@@ -695,10 +705,27 @@
   // El plan se puede cambiar a mano, con el desplegable o con los botones de «no veo tu plan»
   $('iasc').addEventListener('change', async e => { const s = e.target.closest('[data-plan]'); if (s) { await ponerPlan(s.dataset.plan, s.value, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${s.dataset.plan}"]`); if (n) n.focus(); } });
   $('iasc').addEventListener('click', async e => { const b = e.target.closest('[data-elige]'); if (b) { const [k, p] = b.dataset.elige.split('|'); await ponerPlan(k, p, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${k}"]`); if (n) n.focus(); } });
+  // Paneles de lado (IAs, Planes, Plugins, Info): solo uno abierto a la vez. Al cerrar el último, vuelves a la caja.
+  const LADOS = { ias: 'iasb', plan: 'planb', plug: 'plugb', info: 'infob' };
+  const ladoAbierto = () => Object.keys(LADOS).find(k => !$(k).hidden);
+  // Abre (si) o cierra el panel k. Devuelve true si queda abierto
+  function lado(k, si) {
+    const p = $(k), antes = p.hidden; p.hidden = !(si === undefined ? p.hidden : si); $(LADOS[k]).setAttribute('aria-expanded', String(!p.hidden));
+    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && !ladoAbierto()) ed.focus(); return false; }
+    $('panel').hidden = true; for (const o in LADOS) if (o !== k && !$(o).hidden) { $(o).hidden = true; $(LADOS[o]).setAttribute('aria-expanded', 'false'); }
+    return true;
+  }
+  function cerrarLados() { const k = ladoAbierto(); if (k) lado(k, false); }
+  // Con un panel abierto, la barra se aparta a la izquierda para que no la tape y se puedan pulsar todos sus botones
+  function marcarLado() {
+    const k = ['panel', ...Object.keys(LADOS)].find(x => !$(x).hidden), w = root.querySelector('.w');
+    w.classList.toggle('con-lado', !!k); w.style.setProperty('--lado', k ? $(k).offsetWidth + 'px' : '0px');
+  }
+  new MutationObserver(marcarLado).observe(root, { attributes: true, subtree: true, attributeFilter: ['hidden'] });
+  addEventListener('resize', marcarLado);
   function abrirIas(si) {
-    const p = $('ias'); p.hidden = !(si === undefined ? p.hidden : si); $('iasb').setAttribute('aria-expanded', String(!p.hidden));
-    if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden && $('plug').hidden && $('info').hidden) ed.focus(); return; }
-    $('panel').hidden = true; abrirInfo(false); abrirPlug(false); pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
+    if (!lado('ias', si)) return;
+    pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
     if (SITE === 'gemini' && !(D.planes.gemini || {}).p) mirarPlan().catch(() => {}); else pedirPlanGemini(true).catch(() => {});
   }
   $('iasb').onclick = () => abrirIas();
@@ -724,17 +751,16 @@
     catch (e) { apuntarError('panel info', e); $('infoc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Info: ' + String(e && e.message || e).slice(0, 80)); }
   }
   function abrirInfo(si) {
-    const p = $('info'), antes = p.hidden; p.hidden = !(si === undefined ? p.hidden : si); $('infob').setAttribute('aria-expanded', String(!p.hidden));
-    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && $('ias').hidden && $('plug').hidden) ed.focus(); return; }
-    $('panel').hidden = true; if (!$('ias').hidden) abrirIas(false); abrirPlug(false); pintarInfo(); $('infoc').scrollTop = 0; $('infoc').focus({ preventScroll: true });
+    if (!lado('info', si)) return;
+    pintarInfo(); $('infoc').scrollTop = 0; $('infoc').focus({ preventScroll: true });
     chrome.runtime.sendMessage({ type: 'buzon' }).catch(() => {});   // de paso, cuándo pasó la revisión diaria
   }
   $('infob').onclick = () => abrirInfo();
   $('infox').onclick = () => abrirInfo(false);
   $('infoc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'ias') return abrirIas(true); tab = b.dataset.ir; for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.tab === tab); togglePanel(true); };
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !e.isTrusted || ($('ias').hidden && $('info').hidden && $('plug').hidden)) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if (!$('ias').hidden) abrirIas(false); else if (!$('plug').hidden) abrirPlug(false); else abrirInfo(false);
+    if (e.key !== 'Escape' || !e.isTrusted || !ladoAbierto()) return;
+    e.preventDefault(); e.stopImmediatePropagation(); cerrarLados();
   }, true);
 
   /* =================== Panel «Plugins» (textos en plugins.js) =================== */
@@ -745,14 +771,33 @@
     catch (e) { apuntarError('panel plugins', e); $('plugc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Plugins: ' + String(e && e.message || e).slice(0, 80)); }
   }
   function abrirPlug(si) {
-    const p = $('plug'), antes = p.hidden; p.hidden = !(si === undefined ? p.hidden : si); $('plugb').setAttribute('aria-expanded', String(!p.hidden));
-    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && $('ias').hidden && $('info').hidden) ed.focus(); return; }
-    $('panel').hidden = true; if (!$('ias').hidden) abrirIas(false); abrirInfo(false); pintarPlug(); $('plugc').scrollTop = 0; $('plugc').focus({ preventScroll: true });
+    if (!lado('plug', si)) return;
+    pintarPlug(); $('plugc').scrollTop = 0; $('plugc').focus({ preventScroll: true });
   }
   $('plugb').onclick = () => abrirPlug();
   $('plugx').onclick = () => abrirPlug(false);
   $('plugt').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { plugParte = b.dataset.parte; pintarPlug(); $('plugc').scrollTop = 0; } };
   $('plugc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'parte') { plugParte = b.dataset.parte; pintarPlug(); $('plugc').scrollTop = 0; } else location.assign(b.dataset.ir); };
+
+  /* =================== Panel «Planes» (textos y cuentas en planes.js) =================== */
+  // Lo que marcas en el panel (cuánto gastar, tu edad, para qué) se guarda solo aquí: no va en los informes
+  function pintarPlan() {
+    try { $('planc').innerHTML = PLANESIA.html(IAS, { planes: D ? D.planes : {}, perfil: D ? D.perfilPlan : {} }); }
+    catch (e) { apuntarError('panel planes', e); $('planc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Planes: ' + String(e && e.message || e).slice(0, 80)); }
+  }
+  function abrirPlan(si) {
+    if (!lado('plan', si)) return;
+    pintarPlan(); $('planc').scrollTop = 0; $('planc').focus({ preventScroll: true });
+    if (!(D.planes.gemini || {}).p) (SITE === 'gemini' ? mirarPlan() : pedirPlanGemini(true)).catch(() => {});
+  }
+  $('planb').onclick = () => abrirPlan();
+  $('planx').onclick = () => abrirPlan(false);
+  $('planc').addEventListener('change', async e => {
+    const s = e.target.closest('[data-perfil]'); if (!s) return;
+    const perfilPlan = { ...PLANESIA.DE_SERIE, ...(D.perfilPlan || {}), [s.dataset.perfil]: s.value };
+    await chrome.storage.local.set({ perfilPlan }); D.perfilPlan = perfilPlan;
+    const top = $('planc').scrollTop; pintarPlan(); $('planc').scrollTop = top; const n = $('planc').querySelector(`[data-perfil="${s.dataset.perfil}"]`); if (n) n.focus();
+  });
 
   /* =================== Lo que sabe cada IA de ti, compartido solo (textos en sincro.js) =================== */
   // Un chat de incógnito lo sigue siendo cuando coge dirección propia, aunque ya no lo ponga en ella
@@ -1358,7 +1403,7 @@
   function togglePanel(force) {
     const p = $('panel');
     p.hidden = force === undefined ? !p.hidden : !force;
-    if (!p.hidden) { if (!$('ias').hidden) abrirIas(false); if (!$('info').hidden) abrirInfo(false); if (!$('plug').hidden) abrirPlug(false); renderPanel(); }
+    if (!p.hidden) { cerrarLados(); renderPanel(); }
   }
   $('close').onclick = () => togglePanel(false);
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of $('tabs').children) x.classList.toggle('on', x === b); renderPanel(); };
@@ -1607,6 +1652,7 @@
       await refresh();
       if (ch.chats) paintBadges();
       if (!$('info').hidden && !root.activeElement?.closest('#infoc button')) pintarInfo();
+      if (!$('plan').hidden && (ch.planes || ch.perfilPlan) && !root.activeElement?.closest('#planc select')) { const top = $('planc').scrollTop; pintarPlan(); $('planc').scrollTop = top; }
       if (pidiendoPlan && ((ch.planes && (D.planes.gemini || {}).p) || (ch.planOculto && (ch.planOculto.newValue || {}).fin))) { pidiendoPlan = false; if (!$('ias').hidden) pintarIas(); mandarEstado(); }
       if (ch.mem || ch.instr || ch.sabe || ch.cfg || ch.projects) { if (!prepend) prepararNota(); }
       if (!$('panel').hidden && !(ch.chats && Object.keys(ch).length === 1 && tab !== 'chats')) {
@@ -1653,7 +1699,7 @@
     if (z && z.querySelector('img[src^="blob:"], [data-testid*="thumbnail"], [data-testid*="attachment"], [data-testid*="file-preview"], uploader-file-preview')) return 'archivos';
     if (a && a !== ed && !host.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) return 'escribiendo';
     if ([...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(visible) || [...document.querySelectorAll('audio, video')].some(m => !m.paused)) return 'abierto';
-    return ['panel', 'ias', 'info', 'banner'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
+    return ['panel', 'ias', 'info', 'plug', 'plan', 'banner'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
   }
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {

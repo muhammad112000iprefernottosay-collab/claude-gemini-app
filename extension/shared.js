@@ -9,7 +9,7 @@ const PUENTE = (() => {
   const END = '⟦/Puente⟧';
   const NAME = { claude: 'Claude', gemini: 'Gemini', tu: 'Tú' };
   const DEF = { ctx: true, capture: true, back: true, barPos: null, barMin: false, lastVer: '' };
-  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon', 'tarea', 'planes', 'gh'];
+  const KEYS = ['mem', 'gone', 'cfg', 'instr', 'chats', 'projects', 'limits', 'update', 'away', 'sabe', 'buzon', 'tarea', 'planes', 'gh', 'perfilPlan'];
   const norm = t => String(t || '').toLowerCase().replace(/\s+/g, ' ').replace(/[.;,:!¡¿?\s]+$/g, '').trim();
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
@@ -29,6 +29,7 @@ const PUENTE = (() => {
       buzon: d.buzon || null,
       tarea: d.tarea || null,
       planes: d.planes && typeof d.planes === 'object' ? d.planes : {},
+      perfilPlan: d.perfilPlan && typeof d.perfilPlan === 'object' ? d.perfilPlan : {},   // lo que marcas en «Planes»
       ghOk: !!(d.gh && d.gh.token && d.gh.status === 'ok')   // la llave en sí no sale de aquí
     };
   }

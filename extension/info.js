@@ -6,7 +6,8 @@ const INFO = (() => {
   const BOTONES = [
     { id: 'claude gemini', cara: '<span class="s"><i style="background:var(--c)"></i>Claude</span><span class="s"><i style="background:var(--g)"></i>Gemini</span>', t: 'Pasas de una IA a la otra.' },
     { id: 'carry', cara: '<span class="ib">⇄</span>', t: 'Se lleva a la otra IA la conversación que tienes abierta. Solo sale dentro de un chat.' },
-    { id: 'iasb', cara: '<span class="mode">IAs</span>', t: 'En qué es buena cada una con el plan que tienes, qué planes te compensan y qué otras IAs hay.' },
+    { id: 'iasb', cara: '<span class="mode">IAs</span>', t: 'En qué es buena cada una con el plan que tienes, y qué otras IAs hay, diciendo si te las recomiendo gratis o con un plan.' },
+    { id: 'planb', cara: '<span class="mode">Planes</span>', t: 'Qué plan de Claude y de Gemini te conviene según cuánto quieres gastar, tu edad y para qué las usas. Lo que marcas se queda en tu ordenador.' },
     { id: 'plugb', cara: '<span class="mode">Plugins</span>', t: 'Qué le puedes añadir a cada IA (conectar tus apps, skills, Gems…), cómo se pone y qué te recomiendo.' },
     { id: 'infob', cara: '<span class="mode">Info</span>', t: 'Este panel.' },
     { id: 'menu', cara: '<span class="ib">☰</span>', t: 'Lo que saben de ti, tus chats compartidos, proyectos, instrucciones y ajustes.' },

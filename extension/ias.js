@@ -1,6 +1,6 @@
-// Panel «Qué IA usar para qué»: en qué destaca cada IA de la app con el plan que tienes, qué planes compensan
-// y qué otras IAs merecen la pena. Aquí solo hay datos y el HTML que los pinta; lo abre content.js, que también
-// averigua tu plan. Los datos salen de las páginas de abajo. Cuándo y cómo ponerlos al día: MANTENIMIENTO.md.
+// Panel «Qué IA usar para qué»: en qué destaca cada IA de la app con el plan que tienes y qué otras IAs merecen
+// la pena, diciendo si te las recomiendo gratis o con un plan. Los planes de las tuyas tienen su panel (planes.js).
+// Aquí solo hay datos y el HTML que los pinta; lo abre content.js, que también averigua tu plan. Los datos salen de las páginas de abajo. Cuándo y cómo ponerlos al día: MANTENIMIENTO.md.
 //
 //   Claude, qué trae cada plan ........ claude.com/pricing
 //   Claude, para qué es cada modelo ... platform.claude.com/docs/en/about-claude/models/choosing-a-model
@@ -110,44 +110,23 @@ const IAS = (() => {
       listas: []
     }
   ];
-  // Planes que compensan, en el orden en que los cogería yo. Los que ya tienes (o mejores) no salen
-  const PLANES = [
-    { ia: 'gemini', plan: 'pro', nombre: 'Google AI Pro', precio: '21,99 € al mes', web: 'gemini.google/es/subscriptions', para: 'Seguir con una IA fuerte cuando se te acaba Claude',
-      porque: 'Es la IA a la que te pasa esta app. Con este plan eliges Neon, que saca la misma nota que Sonnet 5.6, y tienes 4 veces más uso que gratis.',
-      ojo: 'Para programar cosas grandes sigue siendo mejor Opus.' },
-    { ia: 'claude', plan: 'max', nombre: 'Claude Max', precio: '100 $ al mes más IVA, unos 108 €', web: 'claude.com/pricing', para: 'Si Claude se te acaba varios días por semana',
-      porque: '5 veces más uso que Pro, cada 5 horas y por semana. Y Fable entra en el plan.',
-      ojo: '¿Solo te quedas corto algún día suelto? Sale mejor comprar créditos de uso: en Claude, Ajustes → Uso. Pagas lo que gastes y puedes poner un tope al mes.' },
-    { ia: 'gemini', plan: 'plus', nombre: 'Google AI Plus', precio: '4,99 € al mes', web: 'gemini.google/es/subscriptions', para: 'Mejorar Gemini gastando poco',
-      porque: 'El doble de uso que gratis, eliges Helium y puedes crear vídeos. Trae 400 GB de espacio.',
-      ojo: 'No trae Neon, el que piensa más a fondo.' },
-    { nombre: 'ChatGPT Plus', precio: '23 € al mes', web: 'chatgpt.com/pricing', para: 'Si haces muchas imágenes',
-      porque: 'Las suyas ganan a las de Gemini en votaciones a ciegas, y tendrías una tercera IA de las buenas.',
-      ojo: 'Pruébala antes gratis: ya puedes escribirle sin límite y hacer algunas imágenes.' }
-  ];
-  const NO_COMPENSAN = '<b>No te compensan:</b> Claude Ultra (200 $) y Google AI Ultra (desde 99,99 €). Son para quien trabaja con esto todo el día.';
-  const ORDEN = ['gratis', 'plus', 'pro', 'max', 'ultra'], menos = (a, b) => ORDEN.indexOf(a || 'gratis') < ORDEN.indexOf(b);
-  function consejo(c, g) {
-    if (menos(g, 'pro')) return `Si solo vas a pagar una cosa más, que sea <b>Google AI Pro</b>. Cuesta unas cinco veces menos que Claude Max y es la IA a la que pasa esta app cuando se acaba Claude.${g ? '' : ' Si ya lo tienes, márcalo en «Las que tienes».'}`;
-    if (menos(c, 'max')) return 'Con lo que tienes ya vas muy bien. Lo siguiente sería <b>Claude Max</b>, y solo si Claude se te acaba varios días por semana.';
-    return 'Ya tienes los planes que más compensan. No te hace falta pagar nada más.';
-  }
   const OTRAS = [
     { nombre: 'ChatGPT', web: 'chatgpt.com', nota: 24, de: 'el gratis', para: 'Seguir cuando se te acabe el uso en las dos',
       porque: 'Gratis puedes escribir sin límite. Y sus imágenes ganan a las de Gemini en votaciones a ciegas.',
-      ojo: 'Gratis razona bastante peor que las tuyas, y las imágenes van contadas.' },
+      ojo: 'Gratis razona bastante peor que las tuyas, y las imágenes van contadas.',
+      rec: 'gratis', mejor: 'Págala (ChatGPT Plus, 23 € al mes) solo si haces muchas imágenes. Pruébala antes gratis.' },
     { nombre: 'DeepSeek', web: 'chat.deepseek.com', nota: 38, para: 'Mates, lógica y código sin pagar',
       porque: 'De las gratis de esta lista es la que mejor razona. No tiene plan de pago ni publica ningún límite.',
-      ojo: 'Guarda tus chats en China y puede entrenar con ellos. No le cuentes nada personal.' },
+      ojo: 'Guarda tus chats en China y puede entrenar con ellos. No le cuentes nada personal.', rec: 'gratis' },
     { nombre: 'Perplexity', web: 'perplexity.ai', para: 'Comprobar datos en internet',
       porque: 'Pone la fuente al lado de cada frase y ves enseguida de dónde sale. Las búsquedas normales gratis son casi ilimitadas.',
-      ojo: 'Gratis, las búsquedas a fondo son muy pocas.' },
+      ojo: 'Gratis, las búsquedas a fondo son muy pocas.', rec: 'gratis', mejor: 'Su plan de pago no te compensa: para buscar a fondo ya tienes Deep Research en Gemini y la Investigación de Claude.' },
     { nombre: 'Grok', web: 'grok.com', nota: 34, de: 'el de pago', para: 'Saber qué se está diciendo ahora en X',
       porque: 'Está conectada a X (Twitter) y lo lee en directo. Para eso no hay otra igual.',
-      ojo: 'Gratis va con límite.' },
+      ojo: 'Gratis va con límite.', rec: 'gratis', mejor: 'Para mirar qué se dice en X, el límite del gratis te llega.' },
     { nombre: 'Gemma 4 12B', web: 'ollama.com', para: 'Cosas privadas, sin internet y sin límites',
       porque: 'Se descarga y funciona en tu ordenador: lo que escribes no sale de él. Se usa con el programa Ollama.',
-      ojo: 'Es mucho menos lista que las demás y pide una buena gráfica, mejor de 12 GB.' }
+      ojo: 'Es mucho menos lista que las demás y pide una buena gráfica, mejor de 12 GB.', rec: 'gratis', como: 'Gratis: se descarga y es tuya.' }
   ];
   const NO_HACE_FALTA = '<b>Para canciones no te hace falta otra.</b> La más conocida, Suno, gratis casi no te deja descargarlas. Gemini sí.';
 
@@ -205,6 +184,7 @@ const IAS = (() => {
     .ot .pa{margin:4px 0 0;font-size:14px;font-weight:600;text-wrap:pretty}
     .ot p{margin:4px 0 0;font-size:13.5px;line-height:1.45;text-wrap:pretty}
     .ot p.mal{color:var(--mut)}
+    .ot p.rc{margin-top:8px;padding:8px 11px;border-radius:10px;background:var(--soft)}
     .ias .fin{margin:16px 0 0;font-size:12.5px;line-height:1.5;color:var(--mut);text-wrap:pretty}
     .ias .fin b{color:var(--ink)}
     .ias .fin+.fin{margin-top:8px}
@@ -236,18 +216,15 @@ const IAS = (() => {
   }
   const dia = () => new Date(FECHA + 'T12:00:00').toLocaleDateString('es-ES', { day: 'numeric', month: 'long', year: 'numeric' });
   const fin = () => `<p class="fin"><b>El número es una nota de 0 a 100</b> de Artificial Analysis, una web independiente, con cada modelo pensando al máximo.</p><p class="fin">Datos del ${dia()}. Los planes y los límites cambian a menudo.</p>`;
+  // Si te la recomiendo gratis o con un plan, dicho claro
+  const recom = x => `<p class="rc"><b>${x.rec === 'gratis' ? (x.como ? esc(x.como) : 'Te la recomiendo gratis.') : 'Te la recomiendo con ' + esc(x.rec) + '.'}</b>${x.mejor ? ' ' + esc(x.mejor) : ''}</p>`;
   const enlace = w => `<a href="https://${esc(w)}" target="_blank" rel="noopener">${esc(w.split('/')[0])}</a>`;
-  // parte: 'tuyas' | 'planes' | 'otras'
+  // parte: 'tuyas' | 'otras' (los planes tienen su panel: planes.js)
   // o: { sitio, puesto: { fam, ver }, modelos: los de tu cuenta, planes: { claude: { p, de }, gemini: { p, de } } }
   function html(parte, o = {}) {
-    if (parte === 'planes') {
-      const suyo = { claude: planDe(o, 'claude') || TUYAS[0].supuesto, gemini: planDe(o, 'gemini') };
-      return `<p class="con">${consejo(suyo.claude, suyo.gemini)}</p>` + PLANES.filter(x => !x.ia || menos(suyo[x.ia], x.plan)).map(x => `<article class="ot"><div class="oc"><h3>${esc(x.nombre)}</h3>${enlace(x.web)}</div>
-        <p class="pr">${esc(x.precio)}</p><p class="pa">${esc(x.para)}</p><p>${esc(x.porque)}</p><p class="mal">${esc(x.ojo)}</p></article>`).join('') + `<p class="fin">${NO_COMPENSAN}</p><p class="fin">Precios de España, mirados el ${dia()}. Cambian a menudo: confírmalos antes de pagar.</p>`;
-    }
     if (parte === 'otras') return OTRAS.map(x => `<article class="ot"><div class="oc"><h3>${esc(x.nombre)}</h3>${x.nota != null ? `<small>nota ${x.nota}${x.de ? ', ' + esc(x.de) : ''}</small>` : ''}${enlace(x.web)}</div>
-      <p class="pa">${esc(x.para)}</p><p>${esc(x.porque)}</p><p class="mal">${esc(x.ojo)}</p></article>`).join('') + `<p class="fin">${NO_HACE_FALTA}</p>` + fin();
+      <p class="pa">${esc(x.para)}</p><p>${esc(x.porque)}</p><p class="mal">${esc(x.ojo)}</p>${recom(x)}</article>`).join('') + `<p class="fin">${NO_HACE_FALTA}</p>` + fin();
     return [...TUYAS].sort((a, b) => (b.id === o.sitio) - (a.id === o.sitio)).map(a => tarjeta(a, o)).join('') + fin();   // primero la IA en la que estás
   }
-  return { fecha: FECHA, TUYAS, PLANES, OTRAS, css, html, faltan, consejo };
+  return { fecha: FECHA, TUYAS, OTRAS, css, html, faltan };
 })();
