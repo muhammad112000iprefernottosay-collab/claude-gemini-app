@@ -1,1 +1,1 @@
-{"version": "2.10.0", "notas": "Se actualiza sola con la app abierta, sin cerrarla, y lee tu plan de Gemini sin que entres."}
+{"version": "2.10.1", "notas": "Ya no avisa por error de que falta el botón de enviar si escribes mientras la IA responde, y los avisos sobre el esfuerzo de Claude traen más datos para poder arreglarlo."}

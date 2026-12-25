@@ -138,6 +138,8 @@ lista, también si todo va bien. Compáralo con `MenuModelo` en `pruebas/fiel/cl
 real, comprueba que la prueba falla y arregla `modelos.js` (`itemsModelo`, `itemsNivel`, `verModelos`, `verNiveles`).
 
 - Las filas se reconocen por `data-model-id`; el texto es el plan B.
+- Desde la 2.10.1 el menú del aviso es el de ese mismo intento (antes podía ser el de una lectura anterior) y detrás va la
+  **CAJA DE ESCRIBIR**, por si el esfuerzo se elige en otro botón, fuera del menú (sospecha en las páginas `/code/…`).
 - El menú se puede dibujar por partes: nunca des algo por perdido sin esperar a que esté entero (`entero`, `quieto`).
 - «Al cambiar de modelo, X: Claude lo enseña apagado en su menú» o «Claude pregunta algo antes de ponerlo» **no son
   fallos de la app**. En el plan Pro, Fable se paga aparte con créditos: la app nunca acepta esa ventana por él.

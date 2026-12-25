@@ -137,6 +137,18 @@ async def main():
         gs = await ls(page, 'gemSent')
         check(gs[-1] == '¿Y el domingo?', 'normal Gemini message goes untouched')
 
+        # 4b) Escribir mientras responde: el botón es el de «detener» y no es un fallo. Si de verdad falta, sí se avisa
+        envio = lambda: sw.evaluate("chrome.storage.local.get('salud').then(d => ((((d.salud||{}).gemini||{}).checks||{}).send||{}).st)")
+        await page.evaluate("() => { const b = document.querySelector('.send-button'); window.__b = b; b.className = 'x'; b.setAttribute('aria-label', 'Stop response'); }")
+        await page.click('.ql-editor'); await page.keyboard.type('otra cosa'); await page.wait_for_timeout(6500)
+        check(await envio() != 'fallo', f'escribir mientras responde no da un fallo falso {await envio()}')
+        await page.evaluate("() => window.__b.setAttribute('aria-label', 'x')")
+        await page.keyboard.type(' más'); await page.wait_for_timeout(2500); check(await envio() != 'fallo', 'no se da por perdido a la primera')
+        await page.wait_for_timeout(4500); check(await envio() == 'fallo', f'si el botón falta de verdad, se apunta {await envio()}')
+        await page.evaluate("() => { window.__b.className = 'send-button'; window.__b.setAttribute('aria-label', 'Send message'); }")
+        await page.keyboard.type('!'); await page.wait_for_timeout(1500); check(await envio() == 'ok', f'y al volver, queda bien {await envio()}')
+        await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace')
+
         # 5) Claude se renueva -> vuelve solo a Claude con lo hablado en Gemini adjunto, sin enviar
         await sw.evaluate("chrome.storage.local.get('limits').then(d => { const l=d.limits||{}; delete l.claude; return chrome.storage.local.set({limits:l}); })")
         await page.wait_for_url('https://claude.ai/chat/abc', timeout=40000)

@@ -1312,17 +1312,21 @@
     return false;
   }
   // Mientras escribes se mira, sin hacer nada, si se encuentra el botón de enviar
+  // Mientras la IA responde, ese botón es el de «detener»: que no esté el de enviar no es un fallo. Y antes de
+  // darlo por perdido se mira otra vez, por si justo se estaba enviando.
   let sendSeen = '';
   document.addEventListener('input', e => {
     const ed = findComposer();
     if (!ed || !(e.target === ed || ed.contains(e.target))) return;
     clearTimeout(sendSeen.t);
-    sendSeen = { t: setTimeout(() => {
-      if (!composerText(findComposer())) return;
+    const mira = otra => {
+      if (!composerText(findComposer()) || generating()) return;
       const r = estado('send');
+      if (r.st === 'fallo' && !otra) { sendSeen = { t: setTimeout(() => mira(true), 4000) }; return; }
       const prev = salud && salud.checks && salud.checks.send;
       if (!prev || prev.st !== r.st || salud.ver !== VER) { storeSalud({ send: r }); if (r.st !== 'ok') sendReport(false); }
-    }, 900) };
+    };
+    sendSeen = { t: setTimeout(mira, 900) };
   }, true);
 
   // Parte de estado: cada vez que se abre una página se manda cómo ha ido, TAMBIÉN cuando todo va bien.

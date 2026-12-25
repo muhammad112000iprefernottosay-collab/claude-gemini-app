@@ -174,7 +174,7 @@ const MODELOS = (() => {
   }
   async function conMenu(f) {
     if (ocupado) return { ok: false, motivo: 'ocupado' };
-    ocupado = true; foto = ''; visto = { modelos: [], niveles: {} }; pasos = []; pasos.t0 = performance.now();
+    ocupado = true; foto = fotoMenu = ''; visto = { modelos: [], niveles: {} }; pasos = []; pasos.t0 = performance.now();
     previos = new Set([...document.querySelectorAll(MENU)].filter(m => PIEZAS.visible(m)));
     destapar = tapar();
     let r = null; suelto = false;
@@ -183,9 +183,11 @@ const MODELOS = (() => {
     // Si Claude está preguntando algo, su ventana se queda abierta y a la vista: contesta el usuario
     finally { leyendo = suelto = false; if (!(r && r.pregunta)) await cerrar(); destapar(); ocupado = false; }
   }
+  // La página entera puede no caber en el aviso: la caja, que es donde están los botones, va delante
+  const caja = () => { const z = PIEZAS.zona(); return z ? PIEZAS.snapshot(300, 10000, z) : '(no la encuentro)'; };
   const fallo = motivo => {
     paso(motivo);
-    try { retrato(); foto = `PASOS: ${pasos.join(' → ')}\n\nMENÚ DE CLAUDE:\n${fotoMenu || '(no se llegó a abrir)'}\n\nPÁGINA:\n${PIEZAS.snapshot(900, 30000)}`; } catch (e) {}
+    try { retrato(); foto = `PASOS: ${pasos.join(' → ')}\n\nMENÚ DE CLAUDE:\n${fotoMenu || '(no se llegó a abrir)'}\n\nCAJA DE ESCRIBIR:\n${caja()}\n\nPÁGINA:\n${PIEZAS.snapshot(900, 30000)}`; } catch (e) {}
     return { ok: false, motivo, ahora: leer() };
   };
   const PACIENCIA = [160, 450, 900];   // cada intento espera más a que el menú termine de dibujarse
@@ -220,6 +222,7 @@ const MODELOS = (() => {
     let hay = [];
     for (const calma of PACIENCIA) {
       if (await abrir() && await verNiveles(calma)) { hay = itemsNivel(); apuntaNiveles(); paso(`${calma}: ${hay.length} esfuerzos`); if (hay.some(h => h.niv === q.niv) || calma > PACIENCIA[0]) break; }
+      else { retrato(); paso(`${calma}: sin esfuerzos, ${cuenta()}`); }   // la foto, antes de cerrar el menú
       await cerrar(); await sleep(150);
     }
     if (!hay.length) return fallo('no encuentro los niveles de esfuerzo');

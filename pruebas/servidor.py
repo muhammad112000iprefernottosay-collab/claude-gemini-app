@@ -18,6 +18,7 @@ VARIANTES = {
         'roto': [('data-testid="user-message"', 'data-x="m"')],
         'menub': [("const MENU='A'", "const MENU='B'"), ('data-testid="model-selector-dropdown"', 'data-x="m"')],
         'menuc': [("const MENU='A'", "const MENU='C'")],
+        'sinesfuerzo': [("  item(d,`<span>${TX.ef}", "  if(0)item(d,`<span>${TX.ef}")],
         'menuroto': [("addEventListener(MENU==='B'?'pointerdown':'click',abreMenu)", "addEventListener('nada',abreMenu)")],
     },
     'gemini': {

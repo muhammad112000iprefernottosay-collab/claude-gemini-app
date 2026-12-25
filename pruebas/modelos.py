@@ -91,6 +91,13 @@ async def main():
         check(len(await sent()) == n and await page.locator('.ProseMirror').inner_text() == 'capital de francia', 'nada enviado ni borrado')
         await page.click('.ProseMirror'); await page.keyboard.press('Enter'); await page.wait_for_timeout(700); check(len(await sent()) == n + 1, 'y se puede enviar igual')
 
+        # 4b) Un menú sin «Esfuerzo» (como en Claude Code): no se atasca, y el aviso trae el menú de ese momento y la caja
+        k = len(issues()); await sw.evaluate("chrome.storage.local.remove(['reported','salud'])"); await ir(N + '?v=sinesfuerzo', 'Opus 5.6'); await escribe('capital de francia'); n = len(await sent())
+        await page.click('#mbtn'); await page.wait_for_timeout(3500); await bot('Bajo').click(); await page.wait_for_timeout(9000)
+        nu = [i['body'] for i in issues()[k:] if 'cambiar modelo y esfuerzo' in i['title']]; b = nu[0] if nu else ''; m, _, c = b.partition('CAJA DE ESCRIBIR:')
+        check(len(nu) == 1 and 'no encuentro los niveles' in m and 'sin esfuerzos' in m and 'Opus 5.6' in m.split('MENÚ DE CLAUDE:')[-1] and 'model-selector-dropdown' in c.split('PÁGINA:')[0] + c, f'sin «Esfuerzo»: el aviso trae menú y caja {len(nu)}')
+        check('capital de francia' not in b and len(await sent()) == n and await page.locator('.ProseMirror').inner_text() == 'capital de francia', 'sin llevar tu mensaje, nada enviado ni borrado')
+
         # 5) Apagado: todo como en Claude
         await ir(N, 'Opus 5.6'); await page.click(P + '#menu'); await page.click(P + '[data-tab=cfg]'); await page.wait_for_timeout(500)
         check(await page.locator(P + '#recomendar').count() == 0, 'en Ajustes ya no está la recomendación')
