@@ -7,7 +7,7 @@ const hay = [...barra.matchAll(/<(?:button|span class="grip")[^>]*?(?:data-site=
 const dice = I.BOTONES.flatMap(b => b.id.split(' '));
 ok(hay.length >= 9 && hay.every(x => dice.includes(x)), 'todos los botones de la barra están explicados ' + hay.filter(x => !dice.includes(x)));
 ok(dice.every(x => hay.includes(x)), 'y no se explica ninguno que no exista ' + dice.filter(x => !hay.includes(x)));
-for (const b of I.BOTONES) { const t = b.cara.replace(/<[^>]+>/g, ' ').trim().split(/\s+/)[0]; ok(barra.includes(t) || /textContent = D\.cfg\.mode === 'auto' \? 'Auto'/.test(con) && t === 'Auto', `el dibujo de «${t}» es el de la barra`); }
+for (const b of I.BOTONES) { const t = b.cara.replace(/<[^>]+>/g, ' ').trim().split(/\s+/)[0]; ok(barra.includes(t), `el dibujo de «${t}» es el de la barra`); }
 const h = I.html({ estado: [[1, 'Bien <b>x</b>'], [0, 'Pendiente'], [2, 'Mal']], notas: 'Novedad' });
 ok(/✓/.test(h) && /✗/.test(h) && h.includes('Bien &lt;b&gt;') && h.includes('Novedad') && !/undefined|NaN|null/.test(h), 'enseña cómo está todo, sin huecos ni código de fuera');
 ok(!/Lo nuevo/.test(I.html({})) && !/undefined/.test(I.html({})), 'sin novedades no deja el hueco');

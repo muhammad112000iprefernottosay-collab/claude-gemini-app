@@ -98,8 +98,7 @@ async def main():
         check(await ls(page, 'claudeSent') == [], 'nothing sent on Claude')
         await page.screenshot(path=CAPT + '/f03_claude_new.png')
 
-        # 3) Se acaba Claude con una pregunta escrita -> pasa sola a Gemini y la envía
-        await setcfg({'countdown': 1})
+        # 3) Se acaba Claude con una pregunta escrita -> pregunta; no cambia sola. Con «Sí», a Gemini y la envía
         await page.goto('https://claude.ai/chat/abc')
         await page.wait_for_timeout(3000)
         await page.click('.ProseMirror')
@@ -107,8 +106,13 @@ async def main():
         await page.evaluate("""() => { const d=document.createElement('div'); d.innerHTML='<span>5-hour limit reached</span> <span>- resets 3:00 PM</span> <button>Upgrade</button>'; document.querySelector('main').appendChild(d); }""")
         await page.wait_for_timeout(500)
         bt = await page.locator('#puente-ia >> #banner').inner_text()
-        check('15:00' in bt and 'Seguimos en Gemini' in bt, 'limit banner with reset time and countdown: ' + bt.replace('\n', ' | ')[:100])
+        check('15:00' in bt and '¿Seguimos en Gemini?' in bt and 'tu mensaje' in bt and 'en {s}' not in bt and ' s…' not in bt, 'al acabarse pregunta, con la hora y sin cuenta atrás: ' + bt.replace('\n', ' | ')[:140])
+        check(await page.locator('#puente-ia >> #bgo').inner_text() == 'Sí, seguir en Gemini' and await page.locator('#puente-ia >> #bno').inner_text() == 'No, me quedo', 'botones «Sí, seguir en Gemini» y «No, me quedo»')
         await page.screenshot(path=CAPT + '/f04_limit.png')
+        await page.wait_for_timeout(8000)
+        check(page.url == 'https://claude.ai/chat/abc' and await page.locator('#puente-ia >> #banner').is_visible(), 'no cambia sola: sigue en Claude esperando a que contestes')
+        check(not (await st('away')).get('away'), 'y no da nada por hecho')
+        await page.click('#puente-ia >> #bgo')
         await page.wait_for_url('https://gemini.google.com/app/g123', timeout=25000)
         await page.wait_for_timeout(1500)
         gs = await ls(page, 'gemSent')
@@ -149,8 +153,13 @@ async def main():
         await page.keyboard.type('!'); await page.wait_for_timeout(1500); check(await envio() == 'ok', f'y al volver, queda bien {await envio()}')
         await page.keyboard.press('Control+a'); await page.keyboard.press('Backspace')
 
-        # 5) Claude se renueva -> vuelve solo a Claude con lo hablado en Gemini adjunto, sin enviar
+        # 5) Claude se renueva -> pregunta si vuelve; con «Sí», a Claude con lo hablado en Gemini adjunto, sin enviar
         await sw.evaluate("chrome.storage.local.get('limits').then(d => { const l=d.limits||{}; delete l.claude; return chrome.storage.local.set({limits:l}); })")
+        await page.wait_for_selector('#puente-ia >> #banner:not([hidden])', timeout=40000); await page.wait_for_timeout(6000)
+        bt = await page.locator('#puente-ia >> #banner').inner_text()
+        check('Claude vuelve a tener uso' in bt and '¿Volvemos a Claude con esta conversación?' in bt and page.url.startswith('https://gemini.google.com/'), 'cuando Claude vuelve, pregunta y no se mueve sola: ' + bt.replace('\n', ' | ')[:120])
+        await page.screenshot(path=CAPT + '/f05b_vuelve.png')
+        await page.click('#puente-ia >> #bgo')
         await page.wait_for_url('https://claude.ai/chat/abc', timeout=40000)
         await page.wait_for_timeout(4000)
         att = await page.evaluate('window.__att')
@@ -166,22 +175,34 @@ async def main():
         check(await page.locator('nav a[href="/chat/abc"] .puente-badge').count() == 1, 'C+G badge in Claude sidebar')
         await page.screenshot(path=CAPT + '/f06_back_claude.png')
 
-        # 6) Claude agotado + Enter -> el mensaje sale en Gemini (chat enlazado)
-        await sw.evaluate("chrome.storage.local.get('limits').then(d => chrome.storage.local.set({limits:{...(d.limits||{}), claude:{at:Date.now(), resetAt:Date.now()+3600000}}}))")
-        await page.wait_for_timeout(1000)
-        await page.click('.ProseMirror')
-        await page.keyboard.press('Control+a')
-        await page.keyboard.press('Delete')
-        await page.keyboard.type('hola desde claude')
-        await page.keyboard.press('Enter')
-        await page.wait_for_url('https://gemini.google.com/app/g123', timeout=20000)
-        await page.wait_for_timeout(2500)
-        gs = await ls(page, 'gemSent')
-        check(gs[-1].rstrip().endswith('hola desde claude') and gs[-1].startswith(MARK), 'Enter on exhausted Claude sends message in linked Gemini chat: ' + repr([x[:80]+'…'+x[-60:] for x in gs[-2:]]))
-        check('[Lo que sabéis de mí' not in gs[-1], 'no repeated memory in linked chat')
-        check(await ls(page, 'claudeSent') == [] or True, '')
+        # 6) Claude sin uso: el Enter no se para nunca. Claude lo rechaza, la app pregunta; «No» y no insiste;
+        #    al volver a escribir, pregunta otra vez; «Sí» y el mensaje sale en Gemini (chat enlazado)
+        for modo, texto in (('enseña', 'hola desde claude'), ('pierde', 'otra vez desde claude')):
+            await page.evaluate("m => localStorage.setItem('sinUso', m)", modo); await page.reload(); await page.wait_for_timeout(3000)
+            antes = len(await ls(page, 'claudeSent'))
+            await page.click('.ProseMirror'); await page.keyboard.press('Control+a'); await page.keyboard.press('Delete')
+            await page.keyboard.type(texto); await page.keyboard.press('Enter'); await page.wait_for_timeout(1500)
+            cs = await ls(page, 'claudeSent')
+            check(len(cs) == antes + 1 and cs[-1]['t'].startswith(texto), f'{modo}: el Enter llega a Claude, sin pararlo ni pulsarlo dos veces')
+            bt = await page.locator('#puente-ia >> #banner').inner_text() if await page.locator('#puente-ia >> #banner').is_visible() else ''
+            check('¿Seguimos en Gemini?' in bt and 'tu mensaje' in bt, f'{modo}: al decir Claude que no hay uso, pregunta: ' + bt.replace('\n', ' | ')[:120])
+            if modo == 'enseña':
+                await page.click('#puente-ia >> #bno'); await page.wait_for_timeout(500)
+                await page.evaluate("() => { const d=document.createElement('div'); d.innerHTML='<span>5-hour limit reached</span> <span>- resets 3:00 PM</span>'; document.querySelector('main').appendChild(d); }")
+                await page.wait_for_timeout(1500)
+                check(not await page.locator('#puente-ia >> #banner').is_visible() and page.url == 'https://claude.ai/chat/abc', 'con «No, me quedo» se cierra y no insiste mientras no escribas')
+                continue
+            await page.click('#puente-ia >> #bgo')
+            await page.wait_for_url('https://gemini.google.com/app/g123', timeout=20000)
+            await page.wait_for_timeout(2500)
+            gs = await ls(page, 'gemSent')
+            check(gs[-1].rstrip().endswith(texto) and gs[-1].startswith(MARK), f'{modo}: con «Sí» el mensaje sale en el chat enlazado de Gemini: ' + repr([x[:80]+'…'+x[-60:] for x in gs[-2:]]))
+            check('hola desde claude' in gs[-1] and gs[-1].count('hola desde claude') == 1, 'lleva lo que quedó en Claude, una sola vez')
+            check('[Lo que sabéis de mí' not in gs[-1], 'no repeated memory in linked chat')
+        enviados_antes = len(cs)   # lo que se mandó en Claude en el paso 6
+        await sw.evaluate("chrome.storage.local.get('limits').then(d => { const l=d.limits||{}; delete l.claude; return chrome.storage.local.set({limits:l}); })")
 
-        # 7) Gemini se agota con una pregunta escrita y Claude disponible -> a Claude, pregunta escrita, sin enviar
+        # 7) Gemini se agota con una pregunta escrita y Claude disponible -> pregunta; con «Sí», a Claude, pregunta escrita, sin enviar
         await sw.evaluate("chrome.storage.local.get('limits').then(d => { const l=d.limits||{}; delete l.claude; return chrome.storage.local.set({limits:l}); })")
         await page.goto('https://gemini.google.com/app/g123')
         await page.wait_for_timeout(3000)
@@ -191,21 +212,32 @@ async def main():
         await page.click('.ql-editor')
         await page.keyboard.type('pregunta pendiente')
         await page.evaluate("""() => { const d=document.createElement('div'); d.textContent="You've reached your limit for 3.1 Pro. Your limit resets at 6:00 PM."; document.querySelector('main').appendChild(d); }""")
+        try: await page.wait_for_function("() => (document.querySelector('#puente-ia').shadowRoot.querySelector('#banner').innerText || '').includes('Seguimos en Claude')", timeout=5000)
+        except Exception: pass
+        bt = await page.locator('#puente-ia >> #banner').inner_text() if await page.locator('#puente-ia >> #banner').is_visible() else ''
+        check('uso de Gemini hasta' in bt and '18:00' in bt and 'las sábado' not in bt and '¿Seguimos en Claude?' in bt and page.url.startswith('https://gemini.google.com/'), 'si se acaba Gemini, también pregunta: ' + bt.replace('\n', ' | ')[:120])
+        await page.click('#puente-ia >> #bgo')
         await page.wait_for_url('https://claude.ai/chat/abc', timeout=20000)
         await page.wait_for_timeout(4000)
         comp = await page.evaluate("document.querySelector('.ProseMirror').innerText.trim()")
         check(comp == 'pregunta pendiente', 'question left written in Claude composer: ' + repr(comp[:60]))
         att = await page.evaluate('window.__att')
         check(any(a['name'] == 'Conversacion con Gemini.txt' and 'Vengo de Gemini' in a['text'] for a in att), 'Gemini context attached in Claude after Gemini limit')
-        check(await ls(page, 'claudeSent') == [], 'still nothing sent on Claude')
+        check(len(await ls(page, 'claudeSent')) == enviados_antes, 'still nothing sent on Claude')
 
-        # 8) Modo manual y llevar un chat no enlazado con ⇄
+        # 7b) Abrir Claude sin uso: pregunta si vas a Gemini, y no te lleva sola
+        await sw.evaluate("chrome.storage.local.set({limits:{claude:{at:Date.now(), resetAt:Date.now()+3600000}}})")
+        await page.goto('https://claude.ai/new'); await page.evaluate("localStorage.removeItem('sinUso')"); await page.wait_for_timeout(6000)
+        bt = await page.locator('#puente-ia >> #banner').inner_text() if await page.locator('#puente-ia >> #banner').is_visible() else ''
+        check('Claude sigue sin uso' in bt and '¿Vamos a Gemini?' in bt and page.url == 'https://claude.ai/new', 'al abrir Claude sin uso, pregunta y no se mueve: ' + bt.replace('\n', ' | ')[:100])
+        await page.click('#puente-ia >> #bno'); await page.wait_for_timeout(500)
+        check(not await page.locator('#puente-ia >> #banner').is_visible() and page.url == 'https://claude.ai/new', 'con «No» te quedas en Claude')
+
+        # 8) Ya no hay botón Auto/Manual. Llevar un chat no enlazado con ⇄
         await sw.evaluate("chrome.storage.local.set({limits:{}})")
         await page.goto('https://claude.ai/chat/zzz')
         await page.wait_for_timeout(3000)
-        await page.click('#puente-ia >> #mode')
-        await page.wait_for_timeout(400)
-        check((await st('cfg'))['cfg']['mode'] == 'manual', 'mode toggles to manual')
+        check(not await page.locator('#puente-ia >> #mode').count() and 'Manual' not in await page.locator('#puente-ia >> #bar').inner_text(), 'ya no sale el botón Auto/Manual')
         await page.click('#puente-ia >> #carry')
         await page.wait_for_url('https://gemini.google.com/app', timeout=15000)
         await page.wait_for_timeout(3000)

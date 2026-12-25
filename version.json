@@ -1,1 +1,1 @@
-{"version": "2.11.0", "notas": "El modelo y el esfuerzo de Claude se cambian con su menú de siempre: se quita el selector de la app."}
+{"version": "2.12.0", "notas": "Cuando se te acaba el uso, la app te pregunta si sigues en la otra IA con la misma conversación: ya no cambia sola. Y hay un botón nuevo, «Plugins», con una guía de lo que le puedes añadir a cada IA."}

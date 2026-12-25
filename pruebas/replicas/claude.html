@@ -69,8 +69,11 @@ function send(){
   const t=ed.innerText.trim(); if(!t && !window.__att.length) return;
   const sent=JSON.parse(localStorage.getItem('claudeSent')||'[]'); sent.push({t,att:window.__att.map(a=>a.name),m:etiqueta()}); localStorage.setItem('claudeSent',JSON.stringify(sent));
   if(!P().startsWith('/chat/')){history.pushState({},'','/chat/new'+sent.length);}
-  const c=load(); c.push(['u',t,window.__att.map(a=>a.name).join(', ')]); save(c);
+  // sinUso: Claude sin uso. «pierde»: además se traga tu mensaje; si no, lo enseña sin contestar
+  const sinUso=localStorage.getItem('sinUso');
+  if(sinUso!=='pierde'){const c=load(); c.push(['u',t,window.__att.map(a=>a.name).join(', ')]); save(c);}
   ed.innerText=''; window.__att=[]; document.getElementById('atts').innerHTML=''; draw();
+  if(sinUso){const d=document.createElement('div');d.innerHTML='<span>5-hour limit reached</span> <span>- resets 3:00 PM</span>';document.querySelector('main').appendChild(d);return;}
   setTimeout(()=>{const c=load(); c.push(['a',t.startsWith('Juntar mi memoria')?(t.includes('ya sabías')?'Guardado.\nRecordar: Se llama Marcos\nRecordar: Tiene una app con Claude y Gemini':'Guardado.'):'Respuesta de Claude de prueba.']); save(c); draw();},300);
 }
 ed.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}});

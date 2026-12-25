@@ -76,7 +76,6 @@
     .hl b{width:18px;flex:none;text-align:center}
     .hl small{display:block;color:var(--mut);font-size:11.5px;overflow-wrap:anywhere}
     .mode{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--mut)}
-    .mode.auto{color:#1f8a4c;border-color:#1f8a4c55}
     .mini{position:fixed;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--bg);box-shadow:0 4px 14px #0003;display:flex;align-items:center;justify-content:center;gap:3px;padding:0}
     .mini i{width:7px;height:7px;border-radius:50%;display:block}
     .chip{position:fixed;top:48px;left:50%;transform:translateX(-50%);background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--ot);border-radius:12px;box-shadow:0 6px 20px #0000002a;padding:7px 8px 7px 12px;font-size:13px;display:flex;align-items:center;gap:8px;max-width:min(560px,94vw)}
@@ -127,9 +126,10 @@
     .toast.on{opacity:1;transform:translate(-50%,0)}
     .pill{position:fixed;border:0;background:#1c1c1f;color:#fff;border-radius:999px;padding:7px 12px;font-size:13px;box-shadow:0 6px 20px #0004}
     .w{--ct:#b0421f;--gt:#1f5fbf}
-    @media (prefers-color-scheme:dark){.w{--ct:#f0906f;--gt:#8ab4f8}.mode.auto{color:#52c389;border-color:#52c38966}}
+    @media (prefers-color-scheme:dark){.w{--ct:#f0906f;--gt:#8ab4f8}}
     ${IAS.css}
     ${INFO.css}
+    ${PLUGINS.css}
   </style>
   <div class="w">
     <div class="bar" id="bar" hidden>
@@ -139,8 +139,8 @@
         <button class="s" data-site="gemini" title="Ir a Gemini"><i style="background:var(--g)"></i>Gemini<small id="lgemini"></small></button>
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
-      <button class="mode" id="mode" title="Cambiar entre automático y manual"></button>
       <button class="mode" id="iasb" title="En qué destaca cada IA y qué plan te compensa" aria-expanded="false">IAs</button>
+      <button class="mode" id="plugb" title="Qué se le puede añadir a cada IA y qué te recomiendo" aria-expanded="false">Plugins</button>
       <button class="mode" id="infob" title="Qué hace esta app y para qué es cada botón" aria-expanded="false">Info</button>
       <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
       <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
@@ -163,6 +163,11 @@
       <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="planes">Planes que compensan</button><button class="tb" data-parte="otras">Otras IAs</button></div>
       <div class="body" id="iasc" tabindex="-1"></div>
     </div>
+    <div class="panel ias plug" id="plug" hidden role="dialog" aria-label="Plugins">
+      <div class="ph"><b>Plugins</b><button class="x" id="plugx" aria-label="Cerrar">×</button></div>
+      <div class="tabs" id="plugt">${PLUGINS.PARTES.map(([k, t], i) => `<button class="tb${i ? '' : ' on'}" data-parte="${k}">${t}</button>`).join('')}</div>
+      <div class="body" id="plugc" tabindex="-1"></div>
+    </div>
     <div class="panel ias info" id="info" hidden role="dialog" aria-label="Qué hace esta app">
       <div class="ph"><b>Qué hace esta app<small>v${VER}</small></b><button class="x" id="infox" aria-label="Cerrar">×</button></div>
       <div class="body" id="infoc" tabindex="-1"></div>
@@ -181,7 +186,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
   }
   function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
-  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info'));
+  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info')); stopKeys($('plug'));
 
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
@@ -523,21 +528,19 @@
     await guardarSabe(x => { x.gemini.chats = Object.fromEntries(Object.entries({ ...x.gemini.chats, [p]: { t: n.t, i: n.i } }).sort((a, b) => b[1].t - a[1].t).slice(0, 300)); });
   }
   const eligiendo = () => [...document.querySelectorAll('at-mentions-menu-v2 *')].some(visible);
+  let enviado = null;   // { t, txt, p }: tu último mensaje
   function interceptSend(e) {
     const ed = findComposer(); if (!ed) return false;
     const txt = composerText(ed); if (!txt) return false;
     if (isHome() && privado()) salePriv = true;
+    // Lo último que mandaste: si la IA lo rechaza por el límite, es lo que se lleva a la otra si dices que sí.
+    // El Enter no se para nunca: si ya no queda uso, lo dice la página y entonces pregunta la app.
+    enviado = { t: Date.now(), txt, p: convPath() };
     // Mientras Gemini responde, su botón de enviar es el de parar: no se toca nada y la nota espera al siguiente.
     // Y con la lista de menciones (@) abierta, ese Enter es para elegir.
     if (SITE === 'gemini' && (prepend || nota) && !(convPath() && generating()) && !eligiendo()) {
       e.preventDefault(); e.stopImmediatePropagation();
       deliverGemini(ed, txt);
-      return true;
-    }
-    if (SITE === 'claude' && D && D.cfg.mode === 'auto' && !available('claude') && available('gemini')) {
-      e.preventDefault(); e.stopImmediatePropagation();
-      toast('Claude está agotado: tu mensaje va a Gemini.');
-      switchTo('gemini', { reason: 'limit', question: txt });
       return true;
     }
     if (SITE === 'claude') ponerNota(e, ed);   // el Enter sigue su camino
@@ -694,8 +697,8 @@
   $('iasc').addEventListener('click', async e => { const b = e.target.closest('[data-elige]'); if (b) { const [k, p] = b.dataset.elige.split('|'); await ponerPlan(k, p, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${k}"]`); if (n) n.focus(); } });
   function abrirIas(si) {
     const p = $('ias'); p.hidden = !(si === undefined ? p.hidden : si); $('iasb').setAttribute('aria-expanded', String(!p.hidden));
-    if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden) ed.focus(); return; }
-    $('panel').hidden = true; abrirInfo(false); pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
+    if (p.hidden) { const ed = findComposer(); if (ed && $('panel').hidden && $('plug').hidden && $('info').hidden) ed.focus(); return; }
+    $('panel').hidden = true; abrirInfo(false); abrirPlug(false); pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
     if (SITE === 'gemini' && !(D.planes.gemini || {}).p) mirarPlan().catch(() => {}); else pedirPlanGemini(true).catch(() => {});
   }
   $('iasb').onclick = () => abrirIas();
@@ -722,17 +725,34 @@
   }
   function abrirInfo(si) {
     const p = $('info'), antes = p.hidden; p.hidden = !(si === undefined ? p.hidden : si); $('infob').setAttribute('aria-expanded', String(!p.hidden));
-    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && $('ias').hidden) ed.focus(); return; }
-    $('panel').hidden = true; if (!$('ias').hidden) abrirIas(false); pintarInfo(); $('infoc').scrollTop = 0; $('infoc').focus({ preventScroll: true });
+    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && $('ias').hidden && $('plug').hidden) ed.focus(); return; }
+    $('panel').hidden = true; if (!$('ias').hidden) abrirIas(false); abrirPlug(false); pintarInfo(); $('infoc').scrollTop = 0; $('infoc').focus({ preventScroll: true });
     chrome.runtime.sendMessage({ type: 'buzon' }).catch(() => {});   // de paso, cuándo pasó la revisión diaria
   }
   $('infob').onclick = () => abrirInfo();
   $('infox').onclick = () => abrirInfo(false);
   $('infoc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'ias') return abrirIas(true); tab = b.dataset.ir; for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.tab === tab); togglePanel(true); };
   addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || !e.isTrusted || ($('ias').hidden && $('info').hidden)) return;
-    e.preventDefault(); e.stopImmediatePropagation(); if (!$('ias').hidden) abrirIas(false); else abrirInfo(false);
+    if (e.key !== 'Escape' || !e.isTrusted || ($('ias').hidden && $('info').hidden && $('plug').hidden)) return;
+    e.preventDefault(); e.stopImmediatePropagation(); if (!$('ias').hidden) abrirIas(false); else if (!$('plug').hidden) abrirPlug(false); else abrirInfo(false);
   }, true);
+
+  /* =================== Panel «Plugins» (textos en plugins.js) =================== */
+  let plugParte = PLUGINS.PARTES[0][0];
+  function pintarPlug() {
+    for (const x of $('plugt').children) x.classList.toggle('on', x.dataset.parte === plugParte);
+    try { $('plugc').innerHTML = PLUGINS.html(plugParte, { sitio: SITE, planes: D ? D.planes : {} }); }
+    catch (e) { apuntarError('panel plugins', e); $('plugc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Plugins: ' + String(e && e.message || e).slice(0, 80)); }
+  }
+  function abrirPlug(si) {
+    const p = $('plug'), antes = p.hidden; p.hidden = !(si === undefined ? p.hidden : si); $('plugb').setAttribute('aria-expanded', String(!p.hidden));
+    if (p.hidden) { const ed = findComposer(); if (!antes && ed && $('panel').hidden && $('ias').hidden && $('info').hidden) ed.focus(); return; }
+    $('panel').hidden = true; if (!$('ias').hidden) abrirIas(false); abrirInfo(false); pintarPlug(); $('plugc').scrollTop = 0; $('plugc').focus({ preventScroll: true });
+  }
+  $('plugb').onclick = () => abrirPlug();
+  $('plugx').onclick = () => abrirPlug(false);
+  $('plugt').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { plugParte = b.dataset.parte; pintarPlug(); $('plugc').scrollTop = 0; } };
+  $('plugc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'parte') { plugParte = b.dataset.parte; pintarPlug(); $('plugc').scrollTop = 0; } else location.assign(b.dataset.ir); };
 
   /* =================== Lo que sabe cada IA de ti, compartido solo (textos en sincro.js) =================== */
   // Un chat de incógnito lo sigue siendo cuando coge dirección propia, aunque ya no lo ponga en ella
@@ -1013,7 +1033,9 @@
   const inMessage = el => !!el.closest(msgScope() + IGNORE);
   function blockOf(el) {
     let b = el;
-    while (b && b !== document.body && b.parentElement && (b.innerText || '').length < 40) b = b.parentElement;
+    // Sube hasta tener la frase entera, pero sin llegar a algo enorme (toda la conversación): un aviso corto
+    // puesto al final de la página se quedaba sin mirar
+    while (b && b !== document.body && b.parentElement && (b.innerText || '').length < 40 && (b.parentElement.innerText || '').length <= 600) b = b.parentElement;
     return b;
   }
   function testEl(el) {
@@ -1032,67 +1054,81 @@
     let n, k = 0;
     while ((n = w.nextNode()) && k++ < 20000) if (KEY_RE.test(n.data)) testEl(n.parentElement);
   }
-  let limitAt = 0, countdown = 0;
-  function closeBanner() { clearInterval(countdown); $('banner').hidden = true; }
-  function countdownBanner(html, goLabel, stayLabel, secs, go, stay) {
+  // Cuando se acaba el uso, la app pregunta y decides tú: nunca cambia sola ni con cuenta atrás.
+  function closeBanner() { $('banner').hidden = true; }
+  function pregunta(html, si, no, alSi, alNo, tipo = '') {
     const b = $('banner');
-    b.innerHTML = html.replace('{s}', `<b id="bsec">${secs}</b>`) + `<div class="bb"><button class="pri" id="bgo">${esc(goLabel)}</button><button class="sec" id="bno">${esc(stayLabel)}</button></div>`;
+    b.dataset.tipo = tipo;
+    b.innerHTML = html + `<div class="bb"><button class="pri" id="bgo">${esc(si)}</button><button class="sec" id="bno">${esc(no)}</button></div>`;
     b.hidden = false;
-    clearInterval(countdown);
-    const doGo = () => { closeBanner(); go(); };
-    $('bgo').onclick = doGo;
-    $('bno').onclick = () => { closeBanner(); if (stay) stay(); };
-    if (secs > 0) {
-      let s = secs;
-      countdown = setInterval(() => { s--; const el = $('bsec'); if (el) el.textContent = s; if (s <= 0) doGo(); }, 1000);
-    }
+    $('bgo').onclick = () => { closeBanner(); alSi(); };
+    $('bno').onclick = () => { closeBanner(); if (alNo) alNo(); };
   }
+  // Lo que se lleva como tu mensaje: lo que tengas escrito o, si la IA acaba de rechazar lo que mandaste, eso
+  function pendiente() {
+    const c = composerText(findComposer()); if (c) return c;
+    if (!enviado || Date.now() - enviado.t > 3 * 60e3 || (enviado.p && enviado.p !== convPath())) return '';
+    const t = convPath() ? transcript() : [], i = t.map(x => x.role === 'user' && x.text.trim() === enviado.txt.trim()).lastIndexOf(true);
+    return i >= 0 && i < t.length - 1 ? '' : enviado.txt;   // si ya te contestó, no se repite
+  }
+  // «hasta las 15:00», o «hasta el sábado a las 18:00» si es otro día
+  const hasta = l => { if (!(l && l.resetAt && !l.guess)) return ''; const [d, h] = hhmm(l.resetAt).split(', '); return h ? ` hasta el ${d} a las ${h}` : ` hasta las ${d}`; };
+  let limitAt = 0, dijoNo = null, preguntando = false;
   async function onLimit(text) {
-    if (Date.now() - limitAt < 10 * 60 * 1000) return;
-    limitAt = Date.now();
-    let resetAt = parseReset(text); const guess = !resetAt;
-    if (guess) resetAt = Date.now() + 5 * 3600 * 1000;
-    try { await chrome.runtime.sendMessage({ type: 'limit', site: SITE, resetAt, guess }); } catch (e) {}
-    await refresh();
-    const when = guess ? '' : ' hasta ' + hhmm(resetAt);
+    if (preguntando) return;
+    preguntando = true;
+    try {
+      if (Date.now() - limitAt > 10 * 60 * 1000) {   // se apunta una vez; la pregunta puede volver a salir
+        limitAt = Date.now();
+        let resetAt = parseReset(text); const guess = !resetAt;
+        if (guess) resetAt = Date.now() + 5 * 3600 * 1000;
+        try { await chrome.runtime.sendMessage({ type: 'limit', site: SITE, resetAt, guess }); } catch (e) {}
+        await refresh();
+      }
+      // Si ya está preguntado, o dijiste que no en este chat, no se repite hasta que vuelvas a escribir algo.
+      // Otro aviso (que Claude ha vuelto, por ejemplo) sí deja sitio a este.
+      if ((!$('banner').hidden && $('banner').dataset.tipo === 'limite') || (dijoNo && dijoNo.p === convPath() && !(enviado && enviado.t > dijoNo.t))) return;
+      preguntarCambio();
+    } finally { preguntando = false; }
+  }
+  function preguntarCambio() {
+    const yo = hasta(D.limits[SITE]), aqui = convPath(), q = pendiente();
     if (!available(OTHER)) {
-      const l = D.limits[OTHER];
       const b = $('banner');
-      b.innerHTML = `<b>Se ha acabado tu uso de ${NAME[SITE]}${esc(when)}.</b><span>${NAME[OTHER]} también está agotado${l && l.resetAt && !l.guess ? ' hasta ' + esc(hhmm(l.resetAt)) : ''}. Te aviso cuando vuelva uno de los dos.</span><div class="bb"><button class="sec" id="bno">Cerrar</button></div>`;
+      b.dataset.tipo = 'limite';
+      b.innerHTML = `<b>Se te ha acabado el uso de ${NAME[SITE]}${esc(yo)}.</b><span>${NAME[OTHER]} también está sin uso${esc(hasta(D.limits[OTHER]))}. Te aviso cuando vuelva una de las dos.</span><div class="bb"><button class="sec" id="bno">Cerrar</button></div>`;
       b.hidden = false; $('bno').onclick = closeBanner;
       return;
     }
-    const auto = D.cfg.mode === 'auto';
-    const go = () => switchTo(OTHER, { reason: 'limit', question: composerText(findComposer()) });
-    const msg = auto
-      ? `<b>Se ha acabado tu uso de ${NAME[SITE]}${esc(when)}.</b><span>Seguimos en ${NAME[OTHER]} con esta conversación en {s} s…</span>`
-      : `<b>Se ha acabado tu uso de ${NAME[SITE]}${esc(when)}.</b><span>Puedes seguir esta conversación en ${NAME[OTHER]}.</span>`;
-    countdownBanner(msg, `Seguir en ${NAME[OTHER]} ahora`, auto ? 'Quedarme aquí' : 'Cerrar', auto ? Math.max(1, D.cfg.countdown) : 0, go);
+    const lleva = aqui ? `Se lleva esta conversación${q ? ' y tu mensaje' : ''}, y sigues donde lo dejaste.` : q ? 'Se lleva tu mensaje.' : '';
+    pregunta(`<b>Se te ha acabado el uso de ${NAME[SITE]}${esc(yo)}.</b><span>¿Seguimos en ${NAME[OTHER]}? ${lleva}</span>`,
+      `Sí, seguir en ${NAME[OTHER]}`, 'No, me quedo',
+      () => switchTo(OTHER, { reason: 'limit', question: pendiente() || q }),
+      () => { dijoNo = { p: convPath(), t: Date.now() }; }, 'limite');
   }
 
   /* =================== Volver a Claude cuando se renueva el uso =================== */
   let backAsked = false;
   async function backLoop() {
     if (!alive() || !D || SITE !== 'gemini' || backAsked) return;
-    if (D.cfg.mode !== 'auto' || !D.cfg.back || !D.away || !available('claude')) return;
+    if (!D.cfg.back || !D.away || !available('claude')) return;
     if (generating() || composerText(findComposer()) || !$('banner').hidden) return;
     backAsked = true;
-    const back = async () => { await chrome.storage.local.remove('away'); switchTo('claude', { reason: convPath() ? 'back' : 'manual' }); };
-    countdownBanner(`<b>Claude vuelve a estar disponible.</b><span>Volvemos a Claude${convPath() ? ' con esta conversación' : ''} en {s} s…</span>`,
-      'Volver a Claude ahora', 'Quedarme en Gemini', Math.max(3, D.cfg.countdown + 3), back,
+    const aqui = convPath();
+    pregunta(`<b>Claude vuelve a tener uso.</b><span>¿Volvemos a Claude${aqui ? ' con esta conversación? Se lleva lo que has hablado aquí.' : '?'}</span>`,
+      'Sí, volver a Claude', 'No, me quedo en Gemini',
+      async () => { await chrome.storage.local.remove('away'); switchTo('claude', { reason: convPath() ? 'back' : 'manual' }); },
       async () => { await chrome.storage.local.remove('away'); });
   }
+  // Al abrir Claude sin uso, antes de que escribas nada
   let homeChecked = false;
-  async function homeRedirect() {
-    if (homeChecked || SITE !== 'claude' || !isHome() || !D) return false;
+  function avisoAlAbrir() {
+    if (homeChecked || SITE !== 'claude' || !isHome() || !D) return;
     homeChecked = true;
-    if (D.cfg.mode !== 'auto' || available('claude') || !available('gemini')) return false;
-    const l = D.limits.claude;
-    toast(`Claude está agotado${l && l.resetAt && !l.guess ? ' hasta ' + hhmm(l.resetAt) : ''}: te llevo a Gemini.`, 5000);
-    await sleep(1500);
-    await saveAway('gemini', null);
-    location.assign(HOME.gemini);
-    return true;
+    if (available('claude') || !available('gemini') || !$('banner').hidden) return;
+    pregunta(`<b>Claude sigue sin uso${esc(hasta(D.limits.claude))}.</b><span>¿Vamos a Gemini?</span>`, 'Sí, ir a Gemini', 'No, me quedo',
+      async () => { await saveAway('gemini', null); location.assign(HOME.gemini); },
+      () => { dijoNo = { p: convPath(), t: Date.now() }; });
   }
 
 
@@ -1264,9 +1300,6 @@
       $('l' + s).textContent = off ? (l.resetAt && !l.guess ? ' · ' + hhmm(l.resetAt) : ' · agotado') : '';
       b.title = s === SITE ? `Estás en ${NAME[s]}` : (off ? `${NAME[s]} está agotado` : `Ir a ${NAME[s]}`);
     }
-    $('mode').textContent = D.cfg.mode === 'auto' ? 'Auto' : 'Manual';
-    $('mode').classList.toggle('auto', D.cfg.mode === 'auto');
-    $('mode').title = D.cfg.mode === 'auto' ? 'Automático: si se acaba el uso, pasa sola a la otra IA. Pulsa para cambiar a manual.' : 'Manual: tú decides cuándo cambiar. Pulsa para cambiar a automático.';
     $('carry').hidden = !convPath();
     const upd = D.update && PUENTE.cmpVer(D.update.version, VER) > 0;
     $('dot').hidden = !upd;
@@ -1296,7 +1329,6 @@
     switchTo(s, { reason: 'manual' });
   };
   $('carry').onclick = () => { if (OTHER === 'claude') chrome.storage.local.remove('away'); switchTo(OTHER, { reason: 'carry' }); };
-  $('mode').onclick = async () => { await PUENTE.setCfg({ mode: D.cfg.mode === 'auto' ? 'manual' : 'auto' }); await refresh(); toast(D.cfg.mode === 'auto' ? 'Modo automático: si se acaba el uso, paso sola a la otra IA.' : 'Modo manual: cambias tú cuando quieras.'); };
   $('min').onclick = () => PUENTE.setCfg({ barMin: true });
   $('mini').onclick = () => PUENTE.setCfg({ barMin: false });
   $('menu').onclick = () => togglePanel();
@@ -1326,7 +1358,7 @@
   function togglePanel(force) {
     const p = $('panel');
     p.hidden = force === undefined ? !p.hidden : !force;
-    if (!p.hidden) { if (!$('ias').hidden) abrirIas(false); if (!$('info').hidden) abrirInfo(false); renderPanel(); }
+    if (!p.hidden) { if (!$('ias').hidden) abrirIas(false); if (!$('info').hidden) abrirInfo(false); if (!$('plug').hidden) abrirPlug(false); renderPanel(); }
   }
   $('close').onclick = () => togglePanel(false);
   $('tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; for (const x of $('tabs').children) x.classList.toggle('on', x === b); renderPanel(); };
@@ -1464,9 +1496,8 @@
         <div class="row"><button class="pri" id="ghsave">Guardar y probar</button>${gh.token ? '<button class="sec" id="ghdel">Quitar llave</button>' : ''}</div>
         <p class="note">La llave solo sirve para crear avisos en ese repositorio privado. Los avisos llevan la estructura de la página (botones, etiquetas), nunca el texto de tus chats.</p>
         <div class="sh">Cuando se acaba el uso</div>
-        <label class="tg"><input type="radio" name="mode" value="auto" ${c.mode === 'auto' ? 'checked' : ''}><span><b>Automático.</b> Pasa sola a la otra IA con la conversación, tras una cuenta atrás de <input id="cd" type="number" min="1" max="60" value="${esc(c.countdown)}" style="width:52px;border:1px solid var(--line);border-radius:6px;padding:1px 4px;background:var(--bg);color:var(--ink)"> s.</span></label>
-        <label class="tg"><input type="radio" name="mode" value="manual" ${c.mode === 'manual' ? 'checked' : ''}><span><b>Manual.</b> Te avisa y cambias tú.</span></label>
-        <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Volver sola a Claude cuando se renueve su uso (en automático)</span></label>
+        <p class="note" style="margin-top:0">Te pregunta si sigues en la otra IA con la misma conversación. Nunca cambia sola.</p>
+        <label class="tg"><input type="checkbox" id="back" ${c.back ? 'checked' : ''}><span>Preguntarme si vuelvo a Claude cuando tenga uso otra vez</span></label>
         <div class="sh">Memoria</div>
         <label class="tg"><input type="checkbox" id="ctx" ${c.ctx ? 'checked' : ''}><span>Compartir sola lo que sabe de ti cada IA (memoria e instrucciones)</span></label>
         <label class="tg"><input type="checkbox" id="capture" ${c.capture ? 'checked' : ''}><span>Guardar también lo nuevo que les cuentes en cada chat</span></label>
@@ -1499,8 +1530,6 @@
       };
       const del = body.querySelector('#ghdel');
       if (del) del.onclick = async () => { await chrome.runtime.sendMessage({ type: 'ghSave', repo: body.querySelector('#ghrepo').value.trim(), token: '', remove: true }); toast('Llave quitada'); renderPanel(); };
-      body.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => PUENTE.setCfg({ mode: r.value }));
-      body.querySelector('#cd').onchange = e => PUENTE.setCfg({ countdown: Math.min(60, Math.max(1, parseInt(e.target.value, 10) || 5)) });
       ['back', 'ctx', 'capture'].forEach(id => body.querySelector('#' + id).onchange = e => PUENTE.setCfg({ [id]: e.target.checked }));
       body.querySelector('#exp').onclick = async () => {
         const d = await chrome.storage.local.get(['mem', 'instr', 'chats', 'projects', 'cfg']);
@@ -1593,7 +1622,7 @@
     lastHref = location.href;
     if (prepend && prepend.chatId === null && !isHome()) { prepend = null; hideChip(); }
     await checkAwaitLink();
-    if (await homeRedirect()) return;
+    avisoAlAbrir();
     const got = await processPending();
     if (!(got && SITE === 'gemini' && prepend)) prepararNota();
     tapar(true); setTimeout(() => tapar(true), 1500);

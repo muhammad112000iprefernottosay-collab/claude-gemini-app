@@ -99,6 +99,8 @@ if __name__ == '__main__':
     if '--apunta' in sys.argv: apuntar(sys.argv[sys.argv.index('--apunta') + 1], json.loads(r.stdout)); sys.exit(0)
     publicada = json.loads(leer('version.json'))['version']; d, muda = callada(json.loads(r.stdout), publicada)
     hacer, saber = revisar(json.loads(r.stdout), publicada, re.search(r"FECHA = '([\d-]+)'", leer('extension/ias.js'))[1])
+    dp = dias(re.search(r"FECHA = '([\d-]+)'", leer('extension/plugins.js'))[1] + 'T00:00:00Z')
+    if dp > 60: hacer.append(f'Panel de plugins: los datos son de hace {dp:.0f} días (ver «El panel de plugins» en MANTENIMIENTO.md)')
     # Solo se le dice al usuario una vez (el tercer día), no cada día
     if muda and 2 < d <= 3: hacer.append('La app está callada. ' + muda + ' No hay nada que arreglar en el código: dile solo que, si al abrirla no ve los botones, lo cuente en su chat')
     print('HAY QUE MIRAR' if hacer else 'NADA QUE HACER')

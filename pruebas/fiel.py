@@ -360,6 +360,43 @@ async def info():
         g = await n.ctx.new_page(); await g.goto('https://gemini.google.com/app'); await g.wait_for_timeout(3500); await g.click(P + '#infob'); await g.wait_for_timeout(300); check('En Gemini funciona' in await g.locator(P + '#infoc').inner_text(), 'también se abre en Gemini')
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
+async def plugins():
+    # Botón «Plugins»: guía de lo que se le puede añadir a cada IA
+    async with Nav() as n:
+        await n.opc(); await n.pon({'planes': {'claude': {'p': 'pro', 'de': 'pagina', 't': int(time.time() * 1000)}}})
+        await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); G = P + '#plug'; cuerpo = n.pg.locator(P + '#plugc')
+        await n.pg.click(P + '#plugb'); await n.pg.wait_for_timeout(300); t = await cuerpo.inner_text()
+        check(await n.pg.locator(G).is_visible() and 'Un plugin es algo que le añades' in t and 'Apps conectadas' in t and 'Conectores' in t, 'el botón «Plugins» abre la guía'); await n.pg.screenshot(path=CAPT + '/fiel_plugins_que.png')
+        for k, dice in (('claude', 'Claude in Chrome'), ('gemini', 'Google Workspace'), ('consejo', 'Para que te vaya bien')):
+            await n.pg.click(P + f'#plugt [data-parte={k}]'); await n.pg.wait_for_timeout(250); t = await cuerpo.inner_text()
+            check(dice in t and await n.pg.locator(P + f'#plugt [data-parte={k}]').get_attribute('class') == 'tb on', f'pestaña «{k}»'); await n.pg.screenshot(path=CAPT + f'/fiel_plugins_{k}.png')
+        await n.pg.click(P + '#plugt [data-parte=claude]'); t = await cuerpo.inner_text()
+        check('no entra en tu plan' not in t and t.count('planes de pago') == 2, 'con Pro no dice que falte nada')
+        await n.pg.click(P + '#plugc >> [data-parte=gemini]'); check('Gems' in await cuerpo.inner_text(), '«Ver lo de Gemini» lleva a su parte')
+        await n.pg.keyboard.type('zzz'); check(not (await n.pg.locator('.ProseMirror').inner_text()).strip(), 'con la guía abierta, las teclas no van al chat')
+        await n.pg.keyboard.press('Escape'); check(not await n.pg.locator(G).is_visible() and await n.pg.evaluate("document.activeElement.classList.contains('ProseMirror')"), 'Esc la cierra y vuelves a la caja')
+        await n.pg.click(P + '#plugb'); await n.pg.click(P + '#iasb'); check(not await n.pg.locator(G).is_visible() and await n.pg.locator(P + '#ias').is_visible(), 'solo un panel a la vez (IAs)')
+        await n.pg.click(P + '#plugb'); check(await n.pg.locator(G).is_visible() and not await n.pg.locator(P + '#ias').is_visible(), 'y al revés')
+        # Con el panel abierto, «Info» y ☰ quedan debajo (como con «IAs»): se pulsan por dentro para probar que se cierra
+        pulsa = lambda i: n.pg.evaluate("i => document.querySelector('#puente-ia').shadowRoot.getElementById(i).click()", i)
+        await pulsa('infob'); check(not await n.pg.locator(G).is_visible() and await n.pg.locator(P + '#info').is_visible(), 'con Info también'); await n.pg.click(P + '#infox')
+        await n.pg.click(P + '#plugb'); await pulsa('menu'); check(not await n.pg.locator(G).is_visible() and await n.pg.locator(P + '#panel').is_visible(), 'y con ☰'); await n.pg.click(P + '#close')
+        await n.pg.click(P + '#plugb'); await n.pg.click(P + '#plugx'); check(not await n.pg.locator(G).is_visible() and await n.pg.locator(P + '#plugb').get_attribute('aria-expanded') == 'false', 'la × la cierra')
+        for w in (1300, 700, 500, 390):
+            await n.pg.set_viewport_size({'width': w, 'height': 700}); await n.pg.click(P + '#plugb'); ok = True
+            for k in ('que', 'claude', 'gemini', 'consejo'):
+                await n.pg.click(P + f'#plugt [data-parte={k}]'); await n.pg.wait_for_timeout(150)
+                m = await cuerpo.evaluate("e => [e.scrollWidth <= e.clientWidth, [...e.querySelectorAll('h3, h4, b, p, span, li, button')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth + 1) })]"); ok = ok and all(m)
+                if w == 390: await n.pg.screenshot(path=CAPT + f'/fiel_plugins_{k}_390.png')
+            b = await n.pg.locator(P + '#bar').evaluate('e => { const r = e.getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth] }')
+            check(ok and all(b), f'ancho {w}: en ninguna pestaña se sale nada, ni la barra {b}'); await n.pg.click(P + '#plugx')
+        await n.pg.set_viewport_size({'width': 1300, 'height': 820})
+        await n.pg.click(P + '#plugb'); await n.pg.click(P + '#plugt [data-parte=claude]'); await n.pg.click(P + '#plugc >> [data-ir="https://claude.ai/plugins"]'); await n.pg.wait_for_timeout(1500)
+        check(n.pg.url == 'https://claude.ai/plugins', 'el botón lleva a los plugins de Claude, en la misma ventana')
+        g = await n.ctx.new_page(); await g.goto('https://gemini.google.com/app'); await g.wait_for_timeout(3500); await g.click(P + '#plugb'); await g.wait_for_timeout(300); await g.click(P + '#plugt [data-parte=claude]')
+        tg = await g.locator(P + '#plugc').inner_text(); check('Claude Code' in tg and 'Abrir los plugins de Claude' not in tg, 'en Gemini también, sin el botón que se iría de la página')
+        check(not n.errs, f'sin errores {n.errs[:2]}')
+
 async def planes():
     # De qué plan habla el panel de las IAs: lo lee de la página y, si no lo ve, lo marcas tú
     async with Nav() as n:
@@ -490,7 +527,7 @@ async def ias():
         t = await g.locator(P + '#iasc').inner_text(); check(t.strip().startswith('Gemini') and 'Es el que tienes puesto' not in t, 'en Gemini sale Gemini primero'); await g.screenshot(path=CAPT + '/fiel_ias_gemini.png')
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
-PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'original': original, 'ias': ias, 'viejos': viejos, 'info': info, 'planes': planes, 'menuplan': menuplan, 'oculto': oculto}
+PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'original': original, 'ias': ias, 'viejos': viejos, 'info': info, 'plugins': plugins, 'planes': planes, 'menuplan': menuplan, 'oculto': oculto}
 if __name__ == '__main__':
     os.makedirs(CAPT, exist_ok=True); os.environ['FIEL'] = '1'
     srv = probar.arrancar_servidor()

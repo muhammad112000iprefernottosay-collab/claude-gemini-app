@@ -6,8 +6,8 @@ const INFO = (() => {
   const BOTONES = [
     { id: 'claude gemini', cara: '<span class="s"><i style="background:var(--c)"></i>Claude</span><span class="s"><i style="background:var(--g)"></i>Gemini</span>', t: 'Pasas de una IA a la otra.' },
     { id: 'carry', cara: '<span class="ib">⇄</span>', t: 'Se lleva a la otra IA la conversación que tienes abierta. Solo sale dentro de un chat.' },
-    { id: 'mode', cara: '<span class="mode auto">Auto</span>', t: 'Si se te acaba el uso, te pasa sola a la otra IA. Púlsalo y cambia a Manual: entonces te avisa y decides tú.' },
     { id: 'iasb', cara: '<span class="mode">IAs</span>', t: 'En qué es buena cada una con el plan que tienes, qué planes te compensan y qué otras IAs hay.' },
+    { id: 'plugb', cara: '<span class="mode">Plugins</span>', t: 'Qué le puedes añadir a cada IA (conectar tus apps, skills, Gems…), cómo se pone y qué te recomiendo.' },
     { id: 'infob', cara: '<span class="mode">Info</span>', t: 'Este panel.' },
     { id: 'menu', cara: '<span class="ib">☰</span>', t: 'Lo que saben de ti, tus chats compartidos, proyectos, instrucciones y ajustes.' },
     { id: 'min', cara: '<span class="ib">–</span>', t: 'Esconde la barra. Queda un circulito arriba a la derecha para volver a sacarla.' },
@@ -15,7 +15,7 @@ const INFO = (() => {
   ];
   const SOLA = [
     ['Que las dos te conozcan', 'Lo que Claude sabe de ti se lo cuenta a Gemini, y al revés. Va detrás de tus mensajes: aquí no se ve, pero en el móvil sí.'],
-    ['Seguir cuando se acaba el uso', 'Continúas en la otra IA con la misma conversación. Cuando Claude se renueva, vuelve.'],
+    ['Preguntarte cuando se acaba el uso', 'Si se te acaba en una, te pregunta si sigues en la otra con la misma conversación. Si dices que sí, sigues donde lo dejaste. Cuando Claude vuelve a tener uso, te pregunta si regresas. Nunca cambia sola.'],
     ['Ponerse al día', 'Busca versiones nuevas al abrirse y cada 10 minutos, y las instala sola. Si la tienes abierta, espera a que no la estés usando.'],
     ['Vigilarse', 'En cada página comprueba que todo funcione. Si algo falla avisa en tu GitHub privado, y Claude lo mira en su revisión de cada día.']
   ];
@@ -50,7 +50,7 @@ const INFO = (() => {
     .info .bo .ib,.info .bo .grip{justify-content:start;place-items:center start;padding:0}
     .info .bo .grip{line-height:22px;color:var(--ink);cursor:default}
     .info .bo .mode{padding:2px 9px}
-    .info .bo .mode:not(.auto){color:var(--ink)}
+    .info .bo .mode{color:var(--ink)}
     .info .co{margin:0;font-size:13.5px;line-height:1.45}
     .info .co dt{font-weight:600}
     .info .co dd{margin:1px 0 12px;color:var(--ink);text-wrap:pretty}

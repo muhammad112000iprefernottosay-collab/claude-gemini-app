@@ -16,6 +16,7 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
   - `modelos.js`: solo lee qué modelo está puesto en Claude. No lo cambia.
   - `ias.js`: datos y HTML del panel «Qué IA usar para qué» (botón «IAs» de la barra).
   - `info.js`: textos y HTML del panel «Qué hace esta app» (botón «Info»).
+  - `plugins.js`: textos y HTML de la guía de plugins (botón «Plugins»).
   - `content.js`: la barra, el paso de una IA a otra, las notas de la memoria y la **revisión propia**.
   - `background.js`: alarmas, versiones, **informes**, **parte de estado** y lectura del **buzón** en GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
@@ -96,7 +97,8 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
 7. Pasa **todas** las pruebas, desde la raíz. Cada una tiene que acabar en `FAILS: 0`. **Si falla algo, no
    publiques**: arregla y repite, o deja el aviso abierto.
    - `bash pruebas/nombres.sh` (variables que no existen; segundos)
-   - `node pruebas/sincro.js` (memoria compartida), `node pruebas/ias.js` (panel de IAs), `node pruebas/info.js`
+   - `node pruebas/sincro.js` (memoria compartida), `node pruebas/ias.js` (panel de IAs), `node pruebas/plugins.js`
+     (guía de plugins), `node pruebas/info.js`
      (panel de la app) y `python3 -I pruebas/mirar.py --prueba`
    - `python3 -I pruebas/lanzador.py` (ejecuta los programas de `app/` en un Windows de mentira; segundos)
    - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 10 min)
@@ -198,6 +200,23 @@ Se pone al día cuando `mirar.py` dice que hay modelos sin ficha o que los datos
 - Una ficha por familia de Claude, con la versión más nueva. Si cambia, cambia también `DE_SERIE` en `content.js`.
 - `FECHA` solo se cambia si se ha vuelto a comprobar todo. Después, `node pruebas/ias.js` y mira el panel en las
   capturas de `fiel.py ias planes menuplan`.
+
+## Cuando se acaba el uso: se pregunta
+
+Desde la 2.12 no hay modo «Auto» ni «Manual» ni cuenta atrás: el usuario pidió decidirlo él cada vez (25-12-2026).
+Cuando la página dice que se ha acabado el uso, la app pregunta «¿Seguimos en la otra?» y solo cambia si pulsa «Sí»
+(`onLimit` y `preguntarCambio` en `content.js`); entonces se lleva la conversación y su mensaje, como antes. Lo mismo al
+volver a Claude (`backLoop`) y al abrir Claude sin uso (`avisoAlAbrir`). Si dice que no, no se repite en ese chat hasta
+que vuelva a escribir. **No vuelvas a poner el cambio solo**, y el Enter de Claude no se para nunca por esto.
+
+## El panel de plugins
+
+`extension/plugins.js` explica qué se le puede añadir a cada IA (conectores, skills, plugins, Claude in Chrome, Claude
+Code; apps conectadas y Gems de Gemini), cómo se pone y qué conviene según para qué. Lo pidió el usuario como guía.
+`mirar.py` avisa cuando sus datos tienen más de 60 días. Entonces, como mucho 8 búsquedas empezando por las páginas de
+su cabecera: nombres de menús, edades mínimas y dónde está cada app (muchas de Gemini son solo de Estados Unidos o de
+18 años; pon solo las que se puedan usar en España). Frases cortas, nada sin comprobar y nada del usuario (es público).
+Cambia `FECHA` y pasa `node pruebas/plugins.js`.
 
 ## El panel de la app
 

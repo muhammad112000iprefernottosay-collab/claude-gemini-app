@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Claude + Gemini",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": "Tu Claude y tu Gemini reales en una ventana, con chats, proyectos y memoria compartidos, y paso de uno a otro cuando se acaba el uso.",
   "icons": {
     "16": "icons/16.png",
@@ -69,6 +69,7 @@
         "modelos.js",
         "ias.js",
         "info.js",
+        "plugins.js",
         "content.js"
       ],
       "run_at": "document_idle"
