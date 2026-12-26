@@ -22,14 +22,15 @@ INSTALAR (Windows, con Google Chrome instalado)
 CÓMO SE USA
 -----------
 - Barra de arriba: Claude | Gemini para cambiar. Se puede arrastrar desde los
-  puntitos de la izquierda y ocultar con "–".
-- Auto / Manual: en automático, si se acaba el uso de una IA, pasa sola a la
-  otra con la conversación. En manual te avisa y cambias tú.
+  puntitos de la izquierda.
+- Si se acaba el uso de una IA, te pregunta si sigues en la otra con la misma
+  conversación. Nunca cambia sola.
 - ⇄: lleva el chat que tienes abierto a la otra IA (queda como chat compartido,
   con la marca C+G en las dos listas).
-- IAs: en qué destaca cada una con el plan que tienes, qué planes te compensan y
-  qué otras merecen la pena.
-- Info: qué hace la app, para qué es cada botón y cómo está todo ahora mismo.
+- Guía IAs: cómo usar bien Claude y Gemini, qué modelo elegir, qué plugins
+  ponerles, qué plan te conviene y qué otras IAs merecen la pena.
+- Guía extensión: cómo sacarle partido a la app, para qué es cada botón y cómo
+  está todo ahora mismo.
 - ☰: memoria (con quién guardó cada dato), chats compartidos, proyectos,
   instrucciones y ajustes.
 - En Gemini, los mensajes que pasa la app se envían solos.

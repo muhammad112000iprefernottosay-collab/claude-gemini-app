@@ -1,1 +1,1 @@
-{"version": "2.13.0", "notas": "Nuevo botón «Planes»: qué plan de Claude y de Gemini te conviene según lo que marques. En «IAs», cada una de las otras dice si te la recomiendo gratis o con un plan. Y con un panel abierto, la barra se aparta para que no la tape."}
+{"version": "2.14.0", "notas": "Dos guías en la barra. «Guía extensión»: cómo sacarle partido a la app. «Guía IAs»: cómo usar bien Claude y Gemini, y ahora Plugins y Planes están ahí dentro. Y se quita el botón de esconder la barra."}

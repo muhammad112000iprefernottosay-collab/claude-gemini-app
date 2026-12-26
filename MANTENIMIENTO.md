@@ -14,10 +14,9 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
     versiones hasta la 2.5: del borrador guardado, de la caja y de los mensajes antiguos.
   - `sincro.js`: lo que sabe cada IA del usuario, compartido solo (textos y cuentas; se prueba con node).
   - `modelos.js`: solo lee qué modelo está puesto en Claude. No lo cambia.
-  - `ias.js`: datos y HTML del panel «Qué IA usar para qué» (botón «IAs» de la barra).
-  - `planes.js`: el panel «Planes» (botón «Planes»): qué plan de Claude y de Gemini le conviene.
-  - `info.js`: textos y HTML del panel «Qué hace esta app» (botón «Info»).
-  - `plugins.js`: textos y HTML de la guía de plugins (botón «Plugins»).
+  - `usar.js`, `ias.js`, `plugins.js` y `planes.js`: las pestañas del botón «Guía IAs» («Cómo usarlas»; «Las que tienes» y
+    «Otras IAs»; «Plugins»; «Planes»). Solo textos y HTML.
+  - `info.js`: textos y HTML del panel «Cómo usar bien la extensión» (botón «Guía extensión»).
   - `content.js`: la barra, el paso de una IA a otra, las notas de la memoria y la **revisión propia**.
   - `background.js`: alarmas, versiones, **informes**, **parte de estado** y lectura del **buzón** en GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
@@ -99,7 +98,7 @@ El usuario no quiere que esta tarea le gaste uso. Lo normal es que no haya nada 
    publiques**: arregla y repite, o deja el aviso abierto.
    - `bash pruebas/nombres.sh` (variables que no existen; segundos)
    - `node pruebas/sincro.js` (memoria compartida), `node pruebas/ias.js` (panel de IAs), `node pruebas/plugins.js`
-     (guía de plugins), `node pruebas/planes.js` (panel de planes), `node pruebas/info.js`
+     (guía de plugins), `node pruebas/planes.js` (panel de planes), `node pruebas/usar.js` (cómo usarlas), `node pruebas/info.js`
      (panel de la app) y `python3 -I pruebas/mirar.py --prueba`
    - `python3 -I pruebas/lanzador.py` (ejecuta los programas de `app/` en un Windows de mentira; segundos)
    - `python3 -I pruebas/fiel.py` (**la importante**: copia de Claude con React y su editor de verdad; 10 min)
@@ -174,11 +173,19 @@ hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueb
 - No leer la memoria por direcciones internas de Claude, ni guardar en la memoria de Claude lo que venga de un
   archivo o de GitHub: eso solo entra con un mensaje del usuario.
 
+## Los dos botones de guía
+
+Desde la 2.14 la barra tiene solo dos guías, porque lo pidió el usuario (26-12-2026): **«Guía extensión»** (cómo usar bien la
+app, `info.js`) y **«Guía IAs»** (cómo usar bien las que ya tiene). Los botones «Plugins» y «Planes» se quitaron de la barra
+y son pestañas de «Guía IAs»: **no los vuelvas a sacar**. También pidió quitar el botón de esconder la barra («–»): la barra se ve siempre. `usar.js` es la pestaña que sale primero: cuál abrir para cada
+cosa, cómo pedir, cómo gastar menos y qué comprobar. Cuando cambie `ias.js`, mira si lo que dice sigue siendo verdad
+(`node pruebas/usar.js`).
+
 ## El panel de las IAs
 
 `extension/ias.js` tiene dos partes: «Las que tienes» (en qué es buena cada IA **con el plan que él paga**, no en
 general) y «Otras IAs», donde cada una dice claro si se le recomienda gratis o con un plan (`rec`, y `mejor` para el
-matiz). Los planes de sus dos IAs tienen su propio botón desde la 2.13 (ver «El panel de planes»). Lo pidió el usuario en lugar de la recomendación automática de modelo,
+matiz). Los planes de sus dos IAs tienen su propia pestaña (ver «El panel de planes»). Lo pidió el usuario en lugar de la recomendación automática de modelo,
 que se quitó en la 2.8 y **no hay que volver a poner**.
 
 - **De qué plan habla**: se lee solo; al usuario solo se le pregunta si falla (preguntárselo de entrada le sentó mal).
@@ -223,7 +230,7 @@ Cambia `FECHA` y pasa `node pruebas/plugins.js`.
 
 ## El panel de planes
 
-`extension/planes.js`, botón «Planes» (25-12-2026): **solo Claude y Gemini**. Arriba, «Para ti»: la recomendación sale de
+`extension/planes.js`, pestaña «Planes» de «Guía IAs» (25-12-2026): **solo Claude y Gemini**. Arriba, «Para ti»: la recomendación sale de
 lo que tiene (lo lee la app) y de tres cosas que él marca en el panel: cuánto quiere gastar, su edad y para qué las usa.
 Se guarda en `perfilPlan`, **solo en su ordenador**: no va en los informes ni en el parte, ni se escribe nada suyo en el
 repositorio (es público). Sin decir cuánto gastar, no recomienda ningún pago. Con menos de 18 años recomienda Gemini
@@ -233,7 +240,7 @@ están en `para()` y las prueba `node pruebas/planes.js`.
 
 ## El panel de la app
 
-`extension/info.js` explica cada botón de la barra, lo que la app hace sola y lo que no hace nunca. Si se añade, se quita
+`extension/info.js` explica cómo sacarle partido a la app, cada botón de la barra, lo que la app hace sola y lo que no hace nunca. Si se añade, se quita
 o cambia de función un botón, hay que cambiarlo ahí (`node pruebas/info.js` avisa si falta alguno). La parte «Cómo está
 ahora mismo» la calcula `estadoInfo` en `content.js`.
 

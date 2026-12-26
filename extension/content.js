@@ -61,7 +61,7 @@
     .bar.moved{transform:none}
     .bar{max-width:calc(100vw - 16px)}
     @media (max-width:620px){.bar{flex-wrap:wrap;justify-content:center;border-radius:18px}.bar .mode{padding:3px 7px}.bar .s{padding:4px 8px}}
-    @media (max-width:450px){.bar .grip,.bar #min{display:none}}
+    @media (max-width:450px){.bar .grip{display:none}}
     .w.con-lado .bar:not(.moved){left:calc((100vw - var(--lado, 0px)) / 2);max-width:calc(100vw - var(--lado, 0px) - 16px);flex-wrap:wrap;justify-content:center;border-radius:18px}
     @media (max-width:760px){.w.con-lado .bar:not(.moved){left:50%;max-width:calc(100vw - 16px)}}
     .grip{cursor:grab;color:var(--mut);padding:0 3px 0 6px;font-size:12px;letter-spacing:-2px}
@@ -80,8 +80,6 @@
     .hl b{width:18px;flex:none;text-align:center}
     .hl small{display:block;color:var(--mut);font-size:11.5px;overflow-wrap:anywhere}
     .mode{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:600;color:var(--mut)}
-    .mini{position:fixed;top:8px;right:8px;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--bg);box-shadow:0 4px 14px #0003;display:flex;align-items:center;justify-content:center;gap:3px;padding:0}
-    .mini i{width:7px;height:7px;border-radius:50%;display:block}
     .chip{position:fixed;top:48px;left:50%;transform:translateX(-50%);background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--ot);border-radius:12px;box-shadow:0 6px 20px #0000002a;padding:7px 8px 7px 12px;font-size:13px;display:flex;align-items:center;gap:8px;max-width:min(560px,94vw)}
     .chip button{border:0;background:none;color:var(--mut);font-size:15px;padding:0 4px}
     .panel{position:fixed;top:0;right:0;width:min(390px,100%);height:100vh;background:var(--bg);border-left:1px solid var(--line);box-shadow:-10px 0 40px #00000030;display:flex;flex-direction:column}
@@ -135,6 +133,9 @@
     ${INFO.css}
     ${PLUGINS.css}
     ${PLANESIA.css}
+    ${USAR.css}
+    .vista{flex:1;min-height:0;display:flex;flex-direction:column}
+    .vista .filters{margin:0;padding:12px 18px 2px}
   </style>
   <div class="w">
     <div class="bar" id="bar" hidden>
@@ -144,14 +145,10 @@
         <button class="s" data-site="gemini" title="Ir a Gemini"><i style="background:var(--g)"></i>Gemini<small id="lgemini"></small></button>
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
-      <button class="mode" id="iasb" title="En qué destaca cada IA y qué plan te compensa" aria-expanded="false">IAs</button>
-      <button class="mode" id="planb" title="Qué plan de Claude y de Gemini te conviene" aria-expanded="false">Planes</button>
-      <button class="mode" id="plugb" title="Qué se le puede añadir a cada IA y qué te recomiendo" aria-expanded="false">Plugins</button>
-      <button class="mode" id="infob" title="Qué hace esta app y para qué es cada botón" aria-expanded="false">Info</button>
+      <button class="mode" id="iasb" title="Cómo usar bien Claude y Gemini, con plugins y planes" aria-expanded="false">Guía IAs</button>
+      <button class="mode" id="infob" title="Cómo usar bien la extensión y para qué es cada botón" aria-expanded="false">Guía extensión</button>
       <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
-      <button class="ib" id="min" title="Ocultar la barra" aria-label="Ocultar la barra">–</button>
     </div>
-    <button class="mini" id="mini" hidden title="Mostrar la barra" aria-label="Mostrar la barra"><i style="background:var(--c)"></i><i style="background:var(--g)"></i></button>
     <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
     <div class="panel" id="panel" hidden role="dialog" aria-label="Claude + Gemini">
       <div class="ph"><b>Claude + Gemini<small>v${VER}</small></b><button class="x" id="close" aria-label="Cerrar">×</button></div>
@@ -164,22 +161,18 @@
       </div>
       <div class="body" id="pbody"></div>
     </div>
-    <div class="panel ias" id="ias" hidden role="dialog" aria-label="Qué IA usar para qué">
-      <div class="ph"><b>Qué IA usar para qué</b><button class="x" id="iasx" aria-label="Cerrar">×</button></div>
-      <div class="tabs" id="iast"><button class="tb on" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="otras">Otras IAs</button></div>
+    <div class="panel ias" id="ias" hidden role="dialog" aria-label="Cómo usar bien tus IAs">
+      <div class="ph"><b>Cómo usar bien tus IAs</b><button class="x" id="iasx" aria-label="Cerrar">×</button></div>
+      <div class="tabs" id="iast"><button class="tb on" data-parte="usar">Cómo usarlas</button><button class="tb" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="plug">Plugins</button><button class="tb" data-parte="plan">Planes</button><button class="tb" data-parte="otras">Otras IAs</button></div>
       <div class="body" id="iasc" tabindex="-1"></div>
+      <div class="vista plug" id="plug" hidden>
+        <div class="filters" id="plugt">${PLUGINS.PARTES.map(([k, t], i) => `<button class="f${i ? '' : ' on'}" data-parte="${k}">${t}</button>`).join('')}</div>
+        <div class="body" id="plugc" tabindex="-1"></div>
+      </div>
+      <div class="vista plan" id="plan" hidden><div class="body" id="planc" tabindex="-1"></div></div>
     </div>
-    <div class="panel ias plan" id="plan" hidden role="dialog" aria-label="Planes">
-      <div class="ph"><b>Planes de Claude y Gemini</b><button class="x" id="planx" aria-label="Cerrar">×</button></div>
-      <div class="body" id="planc" tabindex="-1"></div>
-    </div>
-    <div class="panel ias plug" id="plug" hidden role="dialog" aria-label="Plugins">
-      <div class="ph"><b>Plugins</b><button class="x" id="plugx" aria-label="Cerrar">×</button></div>
-      <div class="tabs" id="plugt">${PLUGINS.PARTES.map(([k, t], i) => `<button class="tb${i ? '' : ' on'}" data-parte="${k}">${t}</button>`).join('')}</div>
-      <div class="body" id="plugc" tabindex="-1"></div>
-    </div>
-    <div class="panel ias info" id="info" hidden role="dialog" aria-label="Qué hace esta app">
-      <div class="ph"><b>Qué hace esta app<small>v${VER}</small></b><button class="x" id="infox" aria-label="Cerrar">×</button></div>
+    <div class="panel ias info" id="info" hidden role="dialog" aria-label="Cómo usar bien la extensión">
+      <div class="ph"><b>Cómo usar bien la extensión<small>v${VER}</small></b><button class="x" id="infox" aria-label="Cerrar">×</button></div>
       <div class="body" id="infoc" tabindex="-1"></div>
     </div>
     <div class="banner" id="banner" hidden role="alert"></div>
@@ -196,7 +189,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
   }
   function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
-  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info')); stopKeys($('plug')); stopKeys($('plan'));
+  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info'));
 
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
@@ -695,18 +688,22 @@
     return e && e.getBoundingClientRect().height < 130 ? PIEZAS.snapshot(70, 3000, e) : '';
   }
 
-  /* =================== Panel «Qué IA usar para qué» (datos en ias.js) =================== */
-  let iasParte = 'tuyas';
+  /* =================== Panel «Cómo usar bien tus IAs» (botón «Guía IAs») =================== */
+  // Partes: usar (usar.js), tuyas y otras (ias.js), plug (plugins.js) y plan (planes.js). Las dos últimas tienen su propio hueco
+  let iasParte = 'usar';
   function pintarIas() {
     for (const x of $('iast').children) x.classList.toggle('on', x.dataset.parte === iasParte);
-    try { $('iasc').innerHTML = IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: puestos(), planes: D ? D.planes : {}, leyendo: pidiendoPlan }); }
+    $('iasc').hidden = iasParte === 'plug' || iasParte === 'plan'; $('plug').hidden = iasParte !== 'plug'; $('plan').hidden = iasParte !== 'plan';
+    if (iasParte === 'plug') return pintarPlug();
+    if (iasParte === 'plan') { if (!root.activeElement?.closest('#planc select')) pintarPlan(); return; }   // sin cerrarte un desplegable a medias
+    try { $('iasc').innerHTML = iasParte === 'usar' ? USAR.html({ planes: D ? D.planes : {} }) : IAS.html(iasParte, { sitio: SITE, puesto: SITE === 'claude' ? MODELOS.leer() : null, modelos: puestos(), planes: D ? D.planes : {}, leyendo: pidiendoPlan }); }
     catch (e) { apuntarError('panel IAs', e); $('iasc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'IAs: ' + String(e && e.message || e).slice(0, 80)); }
   }
   // El plan se puede cambiar a mano, con el desplegable o con los botones de «no veo tu plan»
   $('iasc').addEventListener('change', async e => { const s = e.target.closest('[data-plan]'); if (s) { await ponerPlan(s.dataset.plan, s.value, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${s.dataset.plan}"]`); if (n) n.focus(); } });
   $('iasc').addEventListener('click', async e => { const b = e.target.closest('[data-elige]'); if (b) { const [k, p] = b.dataset.elige.split('|'); await ponerPlan(k, p, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${k}"]`); if (n) n.focus(); } });
-  // Paneles de lado (IAs, Planes, Plugins, Info): solo uno abierto a la vez. Al cerrar el último, vuelves a la caja.
-  const LADOS = { ias: 'iasb', plan: 'planb', plug: 'plugb', info: 'infob' };
+  // Paneles de lado (las dos guías): solo uno abierto a la vez. Al cerrar el último, vuelves a la caja.
+  const LADOS = { ias: 'iasb', info: 'infob' };
   const ladoAbierto = () => Object.keys(LADOS).find(k => !$(k).hidden);
   // Abre (si) o cierra el panel k. Devuelve true si queda abierto
   function lado(k, si) {
@@ -723,16 +720,22 @@
   }
   new MutationObserver(marcarLado).observe(root, { attributes: true, subtree: true, attributeFilter: ['hidden'] });
   addEventListener('resize', marcarLado);
+  // Enseña una de sus partes desde arriba
+  function irParte(k) {
+    iasParte = k; pintarIas(); const c = $(k === 'plug' ? 'plugc' : k === 'plan' ? 'planc' : 'iasc'); c.scrollTop = 0; c.focus({ preventScroll: true });
+    const b = $('iast').querySelector('.on'); if (b) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   function abrirIas(si) {
     if (!lado('ias', si)) return;
-    pintarIas(); $('iasc').scrollTop = 0; $('iasc').focus({ preventScroll: true });
+    irParte(iasParte);
     if (SITE === 'gemini' && !(D.planes.gemini || {}).p) mirarPlan().catch(() => {}); else pedirPlanGemini(true).catch(() => {});
   }
   $('iasb').onclick = () => abrirIas();
   $('iasx').onclick = () => abrirIas(false);
-  $('iast').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { iasParte = b.dataset.parte; pintarIas(); $('iasc').scrollTop = 0; } };
+  $('iast').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) irParte(b.dataset.parte); };
+  $('iasc').onclick = e => { const b = e.target.closest('[data-ir]'); if (b) irParte(b.dataset.ir); };
 
-  /* =================== Panel «Qué hace esta app» (textos en info.js) =================== */
+  /* =================== Panel «Cómo usar bien la extensión» (botón «Guía extensión», textos en info.js) =================== */
   // Cómo está todo ahora mismo. ok: 1 bien · 0 solo informa · 2 algo no va
   function estadoInfo() {
     const S = SINCRO.leerSabe(D.sabe), cosas = k => (n => (n === 1 ? 'una cosa' : n + ' cosas'))(D.mem.filter(m => m.by === k).length), fc = SINCRO.falta('claude', D.mem, S).length, out = [];
@@ -763,35 +766,22 @@
     e.preventDefault(); e.stopImmediatePropagation(); cerrarLados();
   }, true);
 
-  /* =================== Panel «Plugins» (textos en plugins.js) =================== */
+  /* =================== Parte «Plugins» de «Guía IAs» (textos en plugins.js) =================== */
   let plugParte = PLUGINS.PARTES[0][0];
   function pintarPlug() {
     for (const x of $('plugt').children) x.classList.toggle('on', x.dataset.parte === plugParte);
     try { $('plugc').innerHTML = PLUGINS.html(plugParte, { sitio: SITE, planes: D ? D.planes : {} }); }
     catch (e) { apuntarError('panel plugins', e); $('plugc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Plugins: ' + String(e && e.message || e).slice(0, 80)); }
   }
-  function abrirPlug(si) {
-    if (!lado('plug', si)) return;
-    pintarPlug(); $('plugc').scrollTop = 0; $('plugc').focus({ preventScroll: true });
-  }
-  $('plugb').onclick = () => abrirPlug();
-  $('plugx').onclick = () => abrirPlug(false);
   $('plugt').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) { plugParte = b.dataset.parte; pintarPlug(); $('plugc').scrollTop = 0; } };
   $('plugc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'parte') { plugParte = b.dataset.parte; pintarPlug(); $('plugc').scrollTop = 0; } else location.assign(b.dataset.ir); };
 
-  /* =================== Panel «Planes» (textos y cuentas en planes.js) =================== */
+  /* =================== Parte «Planes» de «Guía IAs» (textos y cuentas en planes.js) =================== */
   // Lo que marcas en el panel (cuánto gastar, tu edad, para qué) se guarda solo aquí: no va en los informes
   function pintarPlan() {
     try { $('planc').innerHTML = PLANESIA.html(IAS, { planes: D ? D.planes : {}, perfil: D ? D.perfilPlan : {} }); }
     catch (e) { apuntarError('panel planes', e); $('planc').innerHTML = '<p class="empty">No he podido enseñar esta parte. Ya se ha avisado para arreglarlo.</p>'; funcCheck('panel', false, 'Planes: ' + String(e && e.message || e).slice(0, 80)); }
   }
-  function abrirPlan(si) {
-    if (!lado('plan', si)) return;
-    pintarPlan(); $('planc').scrollTop = 0; $('planc').focus({ preventScroll: true });
-    if (!(D.planes.gemini || {}).p) (SITE === 'gemini' ? mirarPlan() : pedirPlanGemini(true)).catch(() => {});
-  }
-  $('planb').onclick = () => abrirPlan();
-  $('planx').onclick = () => abrirPlan(false);
   $('planc').addEventListener('change', async e => {
     const s = e.target.closest('[data-perfil]'); if (!s) return;
     const perfilPlan = { ...PLANESIA.DE_SERIE, ...(D.perfilPlan || {}), [s.dataset.perfil]: s.value };
@@ -1334,8 +1324,7 @@
   /* =================== Barra superior =================== */
   function renderBar() {
     if (!D) return;
-    const min = !!D.cfg.barMin;
-    $('bar').hidden = min; $('mini').hidden = !min;
+    $('bar').hidden = false;
     for (const b of root.querySelectorAll('#bar .s')) {
       const s = b.dataset.site;
       b.classList.toggle('on', s === SITE);
@@ -1353,7 +1342,7 @@
     const parada = !!(D.tarea && D.tarea.t && Date.now() - D.tarea.t > 3 * 864e5);
     $('wdot').hidden = !(hbad || parada);
     $('menu').title = hbad ? 'Algo no funciona bien: mira ☰ → Ajustes → Estado' : parada ? 'La revisión diaria se ha parado: mira ☰ → Ajustes' : 'Memoria, chats, proyectos y ajustes';
-    if (D.cfg.barPos && !min) {
+    if (D.cfg.barPos) {
       const bar = $('bar');
       bar.classList.add('moved');
       bar.style.left = Math.min(Math.max(4, D.cfg.barPos.x), innerWidth - 120) + 'px';
@@ -1374,8 +1363,6 @@
     switchTo(s, { reason: 'manual' });
   };
   $('carry').onclick = () => { if (OTHER === 'claude') chrome.storage.local.remove('away'); switchTo(OTHER, { reason: 'carry' }); };
-  $('min').onclick = () => PUENTE.setCfg({ barMin: true });
-  $('mini').onclick = () => PUENTE.setCfg({ barMin: false });
   $('menu').onclick = () => togglePanel();
   (() => {
     let drag = null;
@@ -1652,7 +1639,7 @@
       await refresh();
       if (ch.chats) paintBadges();
       if (!$('info').hidden && !root.activeElement?.closest('#infoc button')) pintarInfo();
-      if (!$('plan').hidden && (ch.planes || ch.perfilPlan) && !root.activeElement?.closest('#planc select')) { const top = $('planc').scrollTop; pintarPlan(); $('planc').scrollTop = top; }
+      if (!$('ias').hidden && iasParte === 'plan' && (ch.planes || ch.perfilPlan) && !root.activeElement?.closest('#planc select')) { const top = $('planc').scrollTop; pintarPlan(); $('planc').scrollTop = top; }
       if (pidiendoPlan && ((ch.planes && (D.planes.gemini || {}).p) || (ch.planOculto && (ch.planOculto.newValue || {}).fin))) { pidiendoPlan = false; if (!$('ias').hidden) pintarIas(); mandarEstado(); }
       if (ch.mem || ch.instr || ch.sabe || ch.cfg || ch.projects) { if (!prepend) prepararNota(); }
       if (!$('panel').hidden && !(ch.chats && Object.keys(ch).length === 1 && tab !== 'chats')) {
@@ -1699,7 +1686,7 @@
     if (z && z.querySelector('img[src^="blob:"], [data-testid*="thumbnail"], [data-testid*="attachment"], [data-testid*="file-preview"], uploader-file-preview')) return 'archivos';
     if (a && a !== ed && !host.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) return 'escribiendo';
     if ([...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(visible) || [...document.querySelectorAll('audio, video')].some(m => !m.paused)) return 'abierto';
-    return ['panel', 'ias', 'info', 'plug', 'plan', 'banner'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
+    return ['panel', 'ias', 'info', 'banner'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
   }
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {

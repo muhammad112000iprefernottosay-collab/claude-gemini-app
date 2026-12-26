@@ -43,6 +43,6 @@ ok(/^\d{4}-\d{2}-\d{2}$/.test(P.fecha) && Date.parse(P.fecha) <= Date.now(), 'la
 
 // Conexión con la barra (content.js)
 const con = leer('extension/content.js'), man = leer('extension/manifest.json');
-ok(/id="plugb"/.test(con) && /id="plug"/.test(con) && /id="plugc"/.test(con) && /\$\('plugb'\)\.onclick/.test(con), 'la barra tiene el botón y el panel');
+ok(!/id="plugb"/.test(con) && /data-parte="plug"/.test(con) && /id="plug"/.test(con) && /id="plugc"/.test(con), 'es una pestaña de «Guía IAs», sin botón propio');
 ok(man.indexOf('"plugins.js"') > 0 && man.indexOf('"plugins.js"') < man.indexOf('"content.js"'), 'el manifiesto lo carga antes que content.js');
 console.log('\nFAILS:', mal); process.exit(mal ? 1 : 0);
