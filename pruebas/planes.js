@@ -51,6 +51,6 @@ ok(P.PREGUNTAS.every(([k, , ops]) => ops.some(([v]) => v === P.DE_SERIE[k])), 'l
 ok(!/muhammad|tamultec|github_pat|16 años|tiene \d+ años/i.test(leer('extension/planes.js')), 'nada del usuario en el archivo');
 const con = leer('extension/content.js'), bg = leer('extension/background.js');
 ok(!/perfilPlan/.test(bg) && !/perfilPlan/.test(con.slice(con.indexOf('async function buildReport'), con.indexOf('async function buildReport') + 4000)), 'lo que marcas no va en los informes');
-ok(!/id="planb"/.test(con) && /data-parte="plan"/.test(con) && /id="planc"/.test(con) && /'ias', 'info', 'banner'\]/.test(con), 'es una pestaña de «Guía IAs», sin botón propio, y con ella abierta no se actualiza');
+ok(!/id="planb"/.test(con) && /data-parte="plan"/.test(con) && /id="planc"/.test(con) && /'ias', 'guia', 'info', 'banner'\]/.test(con), 'es una pestaña de «Guía IAs», sin botón propio, y con ella abierta no se actualiza');
 const man = leer('extension/manifest.json'); ok(man.indexOf('"planes.js"') > man.indexOf('"ias.js"') && man.indexOf('"planes.js"') < man.indexOf('"content.js"'), 'el manifiesto lo carga después de ias.js y antes de content.js');
 console.log('\nFAILS:', mal); process.exit(mal ? 1 : 0);

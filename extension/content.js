@@ -135,7 +135,7 @@
     ${PLANESIA.css}
     ${USAR.css}
     .vista{flex:1;min-height:0;display:flex;flex-direction:column}
-    .vista .filters{margin:0;padding:12px 18px 2px}
+    .vista .filters,.ias>.filters{margin:0;padding:12px 18px 2px}
   </style>
   <div class="w">
     <div class="bar" id="bar" hidden>
@@ -146,7 +146,8 @@
       </div>
       <button class="ib" id="carry" title="Llevar este chat a ${NAME[OTHER]}" aria-label="Llevar este chat a ${NAME[OTHER]}">⇄</button>
       <button class="mode" id="iasb" title="Cómo usar bien Claude y Gemini, con plugins y planes" aria-expanded="false">Guía IAs</button>
-      <button class="mode" id="infob" title="Cómo usar bien la extensión y para qué es cada botón" aria-expanded="false">Guía extensión</button>
+      <button class="mode" id="guiab" title="Consejos para usar bien la extensión" aria-expanded="false">Guía extensión</button>
+      <button class="mode" id="infob" title="Toda la información de la extensión: qué hace, sus botones y cómo está" aria-expanded="false">Info</button>
       <button class="ib" id="menu" title="Memoria, chats, proyectos y ajustes" aria-label="Menú">☰<span class="dot" id="dot" hidden></span><span class="dot warn" id="wdot" hidden></span></button>
     </div>
     <div class="chip" id="chip" hidden role="status"><span id="chipt"></span><button id="chipx" title="Quitar" aria-label="Quitar">✕</button></div>
@@ -163,7 +164,8 @@
     </div>
     <div class="panel ias" id="ias" hidden role="dialog" aria-label="Cómo usar bien tus IAs">
       <div class="ph"><b>Cómo usar bien tus IAs</b><button class="x" id="iasx" aria-label="Cerrar">×</button></div>
-      <div class="tabs" id="iast"><button class="tb on" data-parte="usar">Cómo usarlas</button><button class="tb" data-parte="tuyas">Las que tienes</button><button class="tb" data-parte="plug">Plugins</button><button class="tb" data-parte="plan">Planes</button><button class="tb" data-parte="otras">Otras IAs</button></div>
+      <div class="tabs" id="iast"><button class="tb on" data-parte="usar">Cómo usarlas</button><button class="tb" data-parte="plug">Plugins</button><button class="tb" data-parte="plan">Planes</button></div>
+      <div class="filters" id="plant" hidden><button class="f" data-parte="plan">Qué plan te conviene</button><button class="f" data-parte="tuyas">Las que tienes</button><button class="f" data-parte="otras">Otras IAs</button></div>
       <div class="body" id="iasc" tabindex="-1"></div>
       <div class="vista plug" id="plug" hidden>
         <div class="filters" id="plugt">${PLUGINS.PARTES.map(([k, t], i) => `<button class="f${i ? '' : ' on'}" data-parte="${k}">${t}</button>`).join('')}</div>
@@ -171,9 +173,13 @@
       </div>
       <div class="vista plan" id="plan" hidden><div class="body" id="planc" tabindex="-1"></div></div>
     </div>
-    <div class="panel ias info" id="info" hidden role="dialog" aria-label="Cómo usar bien la extensión">
-      <div class="ph"><b>Cómo usar bien la extensión<small>v${VER}</small></b><button class="x" id="infox" aria-label="Cerrar">×</button></div>
+    <div class="panel ias info" id="info" hidden role="dialog" aria-label="Info de la extensión">
+      <div class="ph"><b>Info de la extensión<small>v${VER}</small></b><button class="x" id="infox" aria-label="Cerrar">×</button></div>
       <div class="body" id="infoc" tabindex="-1"></div>
+    </div>
+    <div class="panel ias info" id="guia" hidden role="dialog" aria-label="Cómo usar bien la extensión">
+      <div class="ph"><b>Cómo usar bien la extensión</b><button class="x" id="guiax" aria-label="Cerrar">×</button></div>
+      <div class="body" id="guiac" tabindex="-1"></div>
     </div>
     <div class="banner" id="banner" hidden role="alert"></div>
     <button class="pill" id="pill" hidden>Guardar en la memoria</button>
@@ -189,7 +195,7 @@
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('on'), ms);
   }
   function stopKeys(el) { ['keydown', 'keyup', 'keypress'].forEach(k => el.addEventListener(k, e => e.stopPropagation())); }
-  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info'));
+  stopKeys($('panel')); stopKeys($('banner')); stopKeys($('ias')); stopKeys($('info')); stopKeys($('guia'));
 
   /* =================== Caja de escribir de la página =================== */
   const visible = el => !!(el && el.isConnected && el.getClientRects().length);
@@ -689,10 +695,12 @@
   }
 
   /* =================== Panel «Cómo usar bien tus IAs» (botón «Guía IAs») =================== */
-  // Partes: usar (usar.js), tuyas y otras (ias.js), plug (plugins.js) y plan (planes.js). Las dos últimas tienen su propio hueco
+  // Partes: usar (usar.js), plug (plugins.js) y plan (planes.js). Dentro de «Planes» van también tuyas y otras (ias.js)
   let iasParte = 'usar';
   function pintarIas() {
-    for (const x of $('iast').children) x.classList.toggle('on', x.dataset.parte === iasParte);
+    const enPlanes = ['plan', 'tuyas', 'otras'].includes(iasParte); $('plant').hidden = !enPlanes;
+    for (const x of $('iast').children) x.classList.toggle('on', x.dataset.parte === (enPlanes ? 'plan' : iasParte));
+    for (const x of $('plant').children) x.classList.toggle('on', x.dataset.parte === iasParte);
     $('iasc').hidden = iasParte === 'plug' || iasParte === 'plan'; $('plug').hidden = iasParte !== 'plug'; $('plan').hidden = iasParte !== 'plan';
     if (iasParte === 'plug') return pintarPlug();
     if (iasParte === 'plan') { if (!root.activeElement?.closest('#planc select')) pintarPlan(); return; }   // sin cerrarte un desplegable a medias
@@ -702,8 +710,8 @@
   // El plan se puede cambiar a mano, con el desplegable o con los botones de «no veo tu plan»
   $('iasc').addEventListener('change', async e => { const s = e.target.closest('[data-plan]'); if (s) { await ponerPlan(s.dataset.plan, s.value, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${s.dataset.plan}"]`); if (n) n.focus(); } });
   $('iasc').addEventListener('click', async e => { const b = e.target.closest('[data-elige]'); if (b) { const [k, p] = b.dataset.elige.split('|'); await ponerPlan(k, p, 'tu'); pintarIas(); const n = $('iasc').querySelector(`select[data-plan="${k}"]`); if (n) n.focus(); } });
-  // Paneles de lado (las dos guías): solo uno abierto a la vez. Al cerrar el último, vuelves a la caja.
-  const LADOS = { ias: 'iasb', info: 'infob' };
+  // Paneles de lado (las dos guías e Info): solo uno abierto a la vez. Al cerrar el último, vuelves a la caja.
+  const LADOS = { ias: 'iasb', guia: 'guiab', info: 'infob' };
   const ladoAbierto = () => Object.keys(LADOS).find(k => !$(k).hidden);
   // Abre (si) o cierra el panel k. Devuelve true si queda abierto
   function lado(k, si) {
@@ -732,10 +740,10 @@
   }
   $('iasb').onclick = () => abrirIas();
   $('iasx').onclick = () => abrirIas(false);
-  $('iast').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) irParte(b.dataset.parte); };
+  $('iast').onclick = $('plant').onclick = e => { const b = e.target.closest('[data-parte]'); if (b) irParte(b.dataset.parte); };
   $('iasc').onclick = e => { const b = e.target.closest('[data-ir]'); if (b) irParte(b.dataset.ir); };
 
-  /* =================== Panel «Cómo usar bien la extensión» (botón «Guía extensión», textos en info.js) =================== */
+  /* =================== Paneles «Info» y «Guía extensión» (textos en info.js) =================== */
   // Cómo está todo ahora mismo. ok: 1 bien · 0 solo informa · 2 algo no va
   function estadoInfo() {
     const S = SINCRO.leerSabe(D.sabe), cosas = k => (n => (n === 1 ? 'una cosa' : n + ' cosas'))(D.mem.filter(m => m.by === k).length), fc = SINCRO.falta('claude', D.mem, S).length, out = [];
@@ -760,7 +768,13 @@
   }
   $('infob').onclick = () => abrirInfo();
   $('infox').onclick = () => abrirInfo(false);
-  $('infoc').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'ias') return abrirIas(true); tab = b.dataset.ir; for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.tab === tab); togglePanel(true); };
+  $('infoc').onclick = $('guiac').onclick = e => { const b = e.target.closest('[data-ir]'); if (!b) return; if (b.dataset.ir === 'ias') return abrirIas(true); tab = b.dataset.ir; for (const x of $('tabs').children) x.classList.toggle('on', x.dataset.tab === tab); togglePanel(true); };
+  function abrirGuia(si) {
+    if (!lado('guia', si)) return;
+    $('guiac').innerHTML = INFO.guia(); $('guiac').scrollTop = 0; $('guiac').focus({ preventScroll: true });
+  }
+  $('guiab').onclick = () => abrirGuia();
+  $('guiax').onclick = () => abrirGuia(false);
   addEventListener('keydown', e => {
     if (e.key !== 'Escape' || !e.isTrusted || !ladoAbierto()) return;
     e.preventDefault(); e.stopImmediatePropagation(); cerrarLados();
@@ -1686,7 +1700,7 @@
     if (z && z.querySelector('img[src^="blob:"], [data-testid*="thumbnail"], [data-testid*="attachment"], [data-testid*="file-preview"], uploader-file-preview')) return 'archivos';
     if (a && a !== ed && !host.contains(a) && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value) return 'escribiendo';
     if ([...document.querySelectorAll('[role="dialog"], [role="menu"]')].some(visible) || [...document.querySelectorAll('audio, video')].some(m => !m.paused)) return 'abierto';
-    return ['panel', 'ias', 'info', 'banner'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
+    return ['panel', 'ias', 'guia', 'info', 'banner'].some(k => $(k) && !$(k).hidden) ? 'panel' : '';
   }
   // Si la parte de fondo sigue en una versión vieja tras actualizar, se recarga la extensión.
   async function checkFondo() {

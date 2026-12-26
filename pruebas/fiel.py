@@ -341,7 +341,9 @@ async def viejos():
 async def guia(pg, k):
     # Abre «Guía IAs» por la pestaña k
     if not await pg.locator(P + '#ias').is_visible(): await pg.click(P + '#iasb')
-    await pg.click(P + f'#iast [data-parte={k}]')
+    if k in ('tuyas', 'otras'): await pg.click(P + '#iast [data-parte=plan]'); await pg.click(P + f'#plant [data-parte={k}]')
+    elif k == 'plan': await pg.click(P + '#iast [data-parte=plan]')
+    else: await pg.click(P + f'#iast [data-parte={k}]')
 
 async def info():
     async with Nav() as n:
@@ -349,7 +351,7 @@ async def info():
         await n.opc(); await n.pon({'mem': [{'id': 'g1', 'text': 'Vive cerca de Madrid', 't': 1, 'by': 'gemini'}, {'id': 'c1', 'text': 'Usa Windows', 't': 1, 'by': 'claude'}], 'sabe': {'claude': al, 'gemini': al}, 'tarea': {'n': 1, 't': ahora - 36e5, 'que': 'Todo bien.'}, 'update': {'version': VER, 'notas': 'Prueba de novedades.', 'checked': ahora}})
         await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); I = P + '#info'; cuerpo = n.pg.locator(P + '#infoc')
         await n.pg.click(P + '#infob'); await n.pg.wait_for_timeout(300); t = await cuerpo.inner_text()
-        check(await n.pg.locator(I).is_visible() and all(k in t for k in ['Para sacarle partido', 'Los botones de la barra', 'Lo que hace sola', 'Lo que no hace nunca', 'Si algo va mal', 'Prueba de novedades']), 'el botón «Guía extensión» abre el panel de la app')
+        check(await n.pg.locator(I).is_visible() and all(k in t for k in ['Dónde están tus datos', 'Lo que hay en ☰', 'Los botones de la barra', 'Lo que hace sola', 'Lo que no hace nunca', 'Si algo va mal', 'Prueba de novedades']), 'el botón «Info» abre el panel de la app')
         check(f'la {VER}' in t and 'Claude ha contado una cosa de ti y Gemini, una cosa' in t and 'le falta una por saber' in t and ('Claude revisó la app hoy' in t or 'Claude revisó la app ayer' in t), 'cuenta cómo está todo de verdad'); await n.pg.screenshot(path=CAPT + '/fiel_info.png')
         await n.pg.keyboard.type('zzz'); check(not (await n.pg.locator('.ProseMirror').inner_text()).strip(), 'con el panel abierto, las teclas no van al chat')
         await n.pg.keyboard.press('Escape'); check(not await n.pg.locator(I).is_visible() and await n.pg.evaluate("document.activeElement.classList.contains('ProseMirror')"), 'Esc lo cierra y vuelves a la caja')
@@ -419,12 +421,12 @@ async def planesp():
         libres = "() => { const r = document.querySelector('#puente-ia').shadowRoot; return [...r.querySelectorAll('#bar button')].filter(b => b.getClientRects().length).every(b => { const q = b.getBoundingClientRect(); const e = r.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); return e && (e === b || b.contains(e)); }) }"
         for w in (1300, 1000):
             await n.pg.set_viewport_size({'width': w, 'height': 760})
-            for pan, bt in (('ias', 'iasb'), ('info', 'infob'), ('panel', 'menu')):
+            for pan, bt in (('ias', 'iasb'), ('guia', 'guiab'), ('info', 'infob'), ('panel', 'menu')):
                 await n.pg.click(P + '#' + bt); await n.pg.wait_for_timeout(250); check(await n.pg.locator(P + '#' + pan).is_visible() and await n.pg.evaluate(libres), f'ancho {w}, con «{pan}» abierto: ningún botón de la barra queda tapado')
                 await n.pg.keyboard.press('Escape') if pan != 'panel' else await n.pg.click(P + '#close')
             await n.pg.wait_for_timeout(200); check(await n.pg.evaluate("() => { const b = document.querySelector('#puente-ia').shadowRoot.getElementById('bar').getBoundingClientRect(); return Math.abs(b.left + b.width / 2 - document.documentElement.clientWidth / 2) < 3 }"), f'ancho {w}: al cerrar, la barra vuelve al centro')
         await n.pg.set_viewport_size({'width': 1300, 'height': 820}); await n.pg.screenshot(path=CAPT + '/fiel_planes_barra.png')
-        for otro, pan in (('infob', 'info'), ('menu', 'panel')):
+        for otro, pan in (('guiab', 'guia'), ('infob', 'info'), ('menu', 'panel')):
             await guia(n.pg, 'plan'); await n.pg.click(P + '#' + otro); check(not await n.pg.locator(L).is_visible() and await n.pg.locator(P + '#' + pan).is_visible() and await n.pg.locator(P + '#iasb').get_attribute('aria-expanded') == 'false', f'solo un panel a la vez ({otro})')
             await n.pg.click(P + '#' + otro) if pan != 'panel' else await n.pg.click(P + '#close')
         await guia(n.pg, 'plan'); await n.pg.click(P + '#iasx'); check(not await n.pg.locator(L).is_visible(), 'la × lo cierra')
@@ -557,7 +559,7 @@ async def ias():
         check(await n.pg.locator(A).is_visible() and all(k in t for k in ['Claude', 'Gemini', 'Opus 5.6', 'Sonnet 5.6', 'Haiku 5.5', 'Fable 5.2', 'Neon', 'Esfuerzo', 'Máximo']), '«Las que tienes», con las dos')
         check('Opus 5.7' in t and 'todavía no tiene ficha' in t, 'si tienes puesto un modelo sin ficha, sale igual')
         await n.pg.screenshot(path=CAPT + '/fiel_ias.png'); await n.pg.keyboard.type('zzz'); await n.pg.keyboard.press('Enter'); check((await n.pg.locator('.ProseMirror').inner_text()).strip() == 'quiero hacer un videojuego' and not await n.enviados(), 'con el panel abierto, las teclas no van al chat')
-        await n.pg.click(P + '#iast [data-parte=otras]'); t = await cuerpo.inner_text(); check(all(k in t for k in ['ChatGPT', 'DeepSeek', 'Perplexity', 'Grok', 'Gemma']) and 'Esfuerzo' not in t, 'la otra pestaña, con las demás')
+        await guia(n.pg, 'otras'); t = await cuerpo.inner_text(); check(all(k in t for k in ['ChatGPT', 'DeepSeek', 'Perplexity', 'Grok', 'Gemma']) and 'Esfuerzo' not in t, 'la otra pestaña, con las demás')
         check(t.count('Te la recomiendo gratis') >= 4 and 'ChatGPT Plus, 23 € al mes' in t, 'en cada una dice si te la recomiendo gratis o con un plan')
         e = await cuerpo.locator('a').evaluate_all('l => l.map(a => [a.href, a.target, a.rel])'); check(len(e) >= 4 and all(h.startswith('https://') and b == '_blank' and 'noopener' in r for h, b, r in e), 'los enlaces se abren aparte'); await n.pg.screenshot(path=CAPT + '/fiel_ias_otras.png')
         await n.pg.keyboard.press('Escape'); check(not await n.pg.locator(A).is_visible() and await n.pg.evaluate("document.activeElement.classList.contains('ProseMirror')"), 'Esc lo cierra y vuelves a la caja')
@@ -565,7 +567,7 @@ async def ias():
         for w in (1300, 700, 500, 390):
             await n.pg.set_viewport_size({'width': w, 'height': 700}); await guia(n.pg, 'tuyas')
             for k in ('usar', 'tuyas', 'otras'):
-                await n.pg.click(P + f'#iast [data-parte={k}]'); m = await cuerpo.evaluate("e => [e.scrollWidth <= e.clientWidth, e.getBoundingClientRect().left >= 0, [...e.querySelectorAll('h3, b, p, dt, dd, a, small')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth) })]"); check(all(m), f'ancho {w}, «{k}»: nada se sale {m}')
+                await guia(n.pg, k); m = await cuerpo.evaluate("e => [e.scrollWidth <= e.clientWidth, e.getBoundingClientRect().left >= 0, [...e.querySelectorAll('h3, b, p, dt, dd, a, small')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth) })]"); check(all(m), f'ancho {w}, «{k}»: nada se sale {m}')
             await n.pg.click(P + '#iasx')
         await n.pg.set_viewport_size({'width': 1300, 'height': 820})
         async def parte():
@@ -576,22 +578,32 @@ async def ias():
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
 async def guias():
-    # La barra tiene solo las dos guías, y «Guía IAs» empieza por cómo usarlas
+    # La barra tiene las dos guías e Info, cada cosa aparte, y «Guía IAs» empieza por cómo usarlas
     async with Nav() as n:
         await n.opc(); await n.pon({'planes': {'claude': {'p': 'pro', 'de': 'pagina', 't': 1}, 'gemini': {'p': 'gratis', 'de': 'pagina', 't': 1}}, 'cfg': {'barMin': True}})
         await n.pg.goto(NEW); await n.pg.wait_for_timeout(3500); cuerpo = n.pg.locator(P + '#iasc')
         check(await n.pg.locator(P + '#bar').is_visible() and not await n.pg.locator(P + '#min').count(), 'sin botón de esconder la barra, y si la tenías escondida vuelve a salir')
-        b = await n.pg.locator(P + '#bar .mode').all_inner_texts(); check(b == ['Guía IAs', 'Guía extensión'], f'en la barra, solo las dos guías {b}'); await n.pg.screenshot(path=CAPT + '/fiel_guias_barra.png')
+        b = await n.pg.locator(P + '#bar .mode').all_inner_texts(); check(b == ['Guía IAs', 'Guía extensión', 'Info'], f'en la barra, las dos guías e Info {b}'); await n.pg.screenshot(path=CAPT + '/fiel_guias_barra.png')
         await n.pg.click(P + '#iasb'); await n.pg.wait_for_timeout(300); t = await cuerpo.inner_text()
         check(all(k in t for k in ['Cuál abrir para cada cosa', 'Cómo pedir las cosas', 'Que el uso te dure más', 'No entra en tu plan gratis']), 'se abre por «Cómo usarlas», con tu plan'); await n.pg.screenshot(path=CAPT + '/fiel_guias_usar.png')
-        check(await n.pg.locator(P + '#iast .tb').all_inner_texts() == ['Cómo usarlas', 'Las que tienes', 'Plugins', 'Planes', 'Otras IAs'], 'las cinco pestañas')
+        check(await n.pg.locator(P + '#iast .tb').all_inner_texts() == ['Cómo usarlas', 'Plugins', 'Planes'], 'las tres pestañas')
         for k, c in (('tuyas', 'iasc'), ('plug', 'plugc'), ('plan', 'planc')):
             await guia(n.pg, 'usar'); await n.pg.click(P + f'#iasc [data-ir={k}]'); v = [x for x in ('iasc', 'plugc', 'planc') if await n.pg.locator(P + '#' + x).is_visible()]
-            check(v == [c] and await n.pg.locator(P + '#iast .tb.on').get_attribute('data-parte') == k, f'su botón lleva a «{k}», y solo se ve esa parte {v}')
+            check(v == [c] and await n.pg.locator(P + '#iast .tb.on').get_attribute('data-parte') == ('plan' if k == 'tuyas' else k) and await n.pg.locator(P + '#plant').is_visible() == (k != 'plug'), f'su botón lleva a «{k}», y solo se ve esa parte {v}')
             m = await n.pg.locator(P + '#' + c).evaluate("e => [getComputedStyle(e).overflowY === 'auto', e.getBoundingClientRect().bottom <= innerHeight + 1, e.scrollTop]"); check(m == [True, True, 0], f'«{k}» se puede bajar hasta el final y empieza arriba {m}')
         await n.pg.click(P + '#iasx'); await n.pg.click(P + '#iasb'); check(await n.pg.locator(P + '#planc').is_visible(), 'al volver a abrirla, sigue donde la dejaste')
         await n.pg.set_viewport_size({'width': 390, 'height': 700}); await guia(n.pg, 'otras'); r = await n.pg.locator(P + '#iast .tb.on').evaluate('e => { const r = e.getBoundingClientRect(); return [r.left >= 0, r.right <= innerWidth] }'); check(all(r), 'en estrecho, la pestaña elegida se ve entera')
-        await guia(n.pg, 'usar'); await n.pg.screenshot(path=CAPT + '/fiel_guias_390.png')
+        await guia(n.pg, 'usar'); await n.pg.screenshot(path=CAPT + '/fiel_guias_390.png'); await n.pg.click(P + '#iasx')
+        G = n.pg.locator(P + '#guiac')
+        for w in (390, 500, 700, 1300):
+            await n.pg.set_viewport_size({'width': w, 'height': 800}); await n.pg.click(P + '#guiab'); await n.pg.wait_for_timeout(150)
+            m = await G.evaluate("e => [e.scrollWidth <= e.clientWidth, [...e.querySelectorAll('h4, p, dt, dd, button')].every(x => { const r = x.getBoundingClientRect(); return !r.width || (r.left >= 0 && r.right <= innerWidth) })]")
+            b = await n.pg.locator(P + '#bar').evaluate('e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }'); check(all(m) and b, f'«Guía extensión», ancho {w}: nada se sale {m} {b}')
+            if w < 1300: await n.pg.click(P + '#guiax')
+        t = await G.inner_text(); check('Para usarla bien' in t and 'Los botones de la barra' not in t, '«Guía extensión» da consejos y no repite «Info»'); await n.pg.screenshot(path=CAPT + '/fiel_guias_extension.png')
+        await G.locator('[data-ir=instr]').click(); check(await n.pg.locator(P + '#tabs .tb.on').inner_text() == 'Instrucciones' and not await G.is_visible(), 'sus botones llevan al menú'); await n.pg.click(P + '#close')
+        await n.pg.click(P + '#guiab'); await G.locator('[data-ir=ias]').click(); check(await n.pg.locator(P + '#ias').is_visible() and not await G.is_visible(), 'y a la otra guía')
+        await guia(n.pg, 'tuyas'); await n.pg.wait_for_timeout(200); await n.pg.screenshot(path=CAPT + '/fiel_guias_tuyas.png'); await n.pg.keyboard.press('Escape'); await n.pg.click(P + '#guiab'); await n.pg.keyboard.press('Escape'); check(not await G.is_visible(), 'Esc la cierra')
         check(not n.errs, f'sin errores {n.errs[:2]}')
 
 PARTES = {'puentes': puentes, 'borradores': borradores, 'memoria': memoria, 'buzon': buzon, 'estado': estado, 'original': original, 'ias': ias, 'viejos': viejos, 'info': info, 'guias': guias, 'plugins': plugins, 'planesp': planesp, 'planes': planes, 'menuplan': menuplan, 'oculto': oculto}

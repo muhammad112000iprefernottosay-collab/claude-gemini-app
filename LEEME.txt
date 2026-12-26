@@ -27,10 +27,11 @@ CÓMO SE USA
   conversación. Nunca cambia sola.
 - ⇄: lleva el chat que tienes abierto a la otra IA (queda como chat compartido,
   con la marca C+G en las dos listas).
-- Guía IAs: cómo usar bien Claude y Gemini, qué modelo elegir, qué plugins
-  ponerles, qué plan te conviene y qué otras IAs merecen la pena.
-- Guía extensión: cómo sacarle partido a la app, para qué es cada botón y cómo
-  está todo ahora mismo.
+- Guía IAs: cómo usar bien Claude y Gemini, qué plugins ponerles y, en Planes,
+  qué plan te conviene, qué te da cada una y qué otras merecen la pena.
+- Guía extensión: consejos para usar bien la app.
+- Info: toda la información de la app: qué hace, para qué es cada botón, dónde
+  están tus datos y cómo está todo ahora mismo.
 - ☰: memoria (con quién guardó cada dato), chats compartidos, proyectos,
   instrucciones y ajustes.
 - En Gemini, los mensajes que pasa la app se envían solos.

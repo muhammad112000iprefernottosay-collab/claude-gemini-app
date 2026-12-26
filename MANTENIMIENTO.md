@@ -14,9 +14,9 @@ El dueño de la app habla español y no es programador: todo lo que se le diga, 
     versiones hasta la 2.5: del borrador guardado, de la caja y de los mensajes antiguos.
   - `sincro.js`: lo que sabe cada IA del usuario, compartido solo (textos y cuentas; se prueba con node).
   - `modelos.js`: solo lee qué modelo está puesto en Claude. No lo cambia.
-  - `usar.js`, `ias.js`, `plugins.js` y `planes.js`: las pestañas del botón «Guía IAs» («Cómo usarlas»; «Las que tienes» y
-    «Otras IAs»; «Plugins»; «Planes»). Solo textos y HTML.
-  - `info.js`: textos y HTML del panel «Cómo usar bien la extensión» (botón «Guía extensión»).
+  - `usar.js`, `plugins.js` y `planes.js`: las pestañas del botón «Guía IAs» («Cómo usarlas», «Plugins» y «Planes»).
+    `ias.js`: «Las que tienes» y «Otras IAs», dentro de «Planes». Solo textos y HTML.
+  - `info.js`: textos y HTML de dos paneles distintos: «Info» y «Guía extensión».
   - `content.js`: la barra, el paso de una IA a otra, las notas de la memoria y la **revisión propia**.
   - `background.js`: alarmas, versiones, **informes**, **parte de estado** y lectura del **buzón** en GitHub.
 - `app/`: lanzador de Windows (PowerShell). Al abrir la app mira `version.json` de la rama `main`
@@ -173,13 +173,18 @@ hecha la caja, añade esa forma a `ficha` en `pruebas/fiel/claude.jsx`, comprueb
 - No leer la memoria por direcciones internas de Claude, ni guardar en la memoria de Claude lo que venga de un
   archivo o de GitHub: eso solo entra con un mensaje del usuario.
 
-## Los dos botones de guía
+## Los botones de la barra: dos guías e Info
 
-Desde la 2.14 la barra tiene solo dos guías, porque lo pidió el usuario (26-12-2026): **«Guía extensión»** (cómo usar bien la
-app, `info.js`) y **«Guía IAs»** (cómo usar bien las que ya tiene). Los botones «Plugins» y «Planes» se quitaron de la barra
-y son pestañas de «Guía IAs»: **no los vuelvas a sacar**. También pidió quitar el botón de esconder la barra («–»): la barra se ve siempre. `usar.js` es la pestaña que sale primero: cuál abrir para cada
-cosa, cómo pedir, cómo gastar menos y qué comprobar. Cuando cambie `ias.js`, mira si lo que dice sigue siendo verdad
-(`node pruebas/usar.js`).
+Lo pidió así el usuario (26-12-2026), y son **tres cosas distintas que no se mezclan**:
+
+- **«Guía IAs»**: cómo usar bien las que ya tiene. Pestañas «Cómo usarlas» (`usar.js`), «Plugins» y «Planes». Dentro de
+  «Planes» está también lo que había en el botón «IAs» («Las que tienes» y «Otras IAs»), que ya no existe.
+- **«Guía extensión»**: consejos para usar bien la app (`guia` en `info.js`).
+- **«Info»**: **toda** la información de la app (`html` en `info.js`). La 2.14 la quitó al hacer la guía y le sentó mal: la necesita
+  aparte y completa. No la sustituyas ni la recortes.
+
+No vuelvas a sacar a la barra «Plugins», «Planes» ni «IAs», ni el botón de esconderla («–»): se ve siempre.
+Cuando cambie `ias.js`, mira si lo que dice `usar.js` sigue siendo verdad (`node pruebas/usar.js`).
 
 ## El panel de las IAs
 
@@ -240,7 +245,7 @@ están en `para()` y las prueba `node pruebas/planes.js`.
 
 ## El panel de la app
 
-`extension/info.js` explica cómo sacarle partido a la app, cada botón de la barra, lo que la app hace sola y lo que no hace nunca. Si se añade, se quita
+En `extension/info.js`, «Info» explica cada botón de la barra, lo que hay en ☰, dónde están los datos, lo que la app hace sola y lo que no hace nunca. Si se añade, se quita
 o cambia de función un botón, hay que cambiarlo ahí (`node pruebas/info.js` avisa si falta alguno). La parte «Cómo está
 ahora mismo» la calcula `estadoInfo` en `content.js`.
 
